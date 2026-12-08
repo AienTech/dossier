@@ -203,6 +203,8 @@ const schema = z.object({
   DOSSIER_TYPESAFE_TEST_BASE_URL: optional(
     z.url({ protocol: /^https?$/, error: "DOSSIER_TYPESAFE_TEST_BASE_URL must be an http:// or https:// URL." }),
   ),
+  /** Where the job agent runs: "in-process" (default) or "external" (isolated agent-worker container). */
+  DOSSIER_AGENT_WORKER: optional(z.enum(["in-process", "external"])),
 }).check((context) => {
   if (context.value.DOSSIER_JOBS_SOURCE === "arbeitsagentur" && context.value.DOSSIER_JOBS_ARBEITSAGENTUR === "off") {
     context.issues.push({
