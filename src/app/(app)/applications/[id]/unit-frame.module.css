@@ -34,6 +34,46 @@
   outline: 2px solid var(--color-ink);
 }
 
+/* The lines that cover the requirement picked in the Fit column (E30-4). */
+.frame[data-highlight-all]::before,
+.frame [data-highlight] {
+  background: var(--color-flash);
+}
+
+.frame [data-highlight] {
+  border-radius: 3px;
+}
+
+/* Where a change landed (E30-12): light green with a line, fading out after
+   about 4 s; the changed lines alone when the diff picked them. */
+.landing::before,
+.frame [data-change] {
+  background: var(--color-change);
+  outline: 1px solid var(--color-change-line);
+}
+
+.frame [data-change] {
+  border-radius: 3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing::before {
+    animation: landing 4s ease-in forwards;
+  }
+}
+
+@keyframes landing {
+  from,
+  80% {
+    background: var(--color-change);
+    outline-color: var(--color-change-line);
+  }
+  to {
+    background: transparent;
+    outline-color: transparent;
+  }
+}
+
 /* After a save or an AI change: a short yellow glow that fades out. */
 .flash::before {
   animation: flash 1.6s ease-out;
@@ -44,6 +84,29 @@
   40% {
     background: var(--color-flash);
   }
+}
+
+/* Being dragged to another place in its section (E36-6): it stays where it is, dimmed, until it's let go. */
+.dragging .content {
+  opacity: 0.45;
+}
+
+.dragging::before {
+  background: var(--color-hover);
+}
+
+/* The toolbar stays while its handle is held, wherever the pointer goes, and the entries it passes over keep theirs hidden. */
+.dragging > .toolbar {
+  opacity: 1;
+}
+
+:global(body[data-dragging-entry]) .frame:not(.dragging) > .toolbar {
+  opacity: 0;
+  pointer-events: none;
+}
+
+:global(body[data-dragging-entry]) .frame:not(.dragging):hover::before {
+  background: transparent;
 }
 
 .busy .content {
@@ -75,6 +138,37 @@
 .frame:has(:focus-visible) > .toolbar {
   opacity: 1;
   pointer-events: auto;
+}
+
+/* A section that takes entries (E36-7): "Add" at the end of its heading's line, while the pointer is on
+   the section and not on one of its parts, whose own toolbar sits there then, as it does while the
+   keyboard is in one of its parts. */
+.sectionFrame {
+  position: relative;
+}
+
+.sectionToolbar {
+  position: absolute;
+  top: calc(var(--u) * -3);
+  inset-inline-end: 4px;
+  z-index: 4;
+  display: flex;
+  opacity: 0;
+  pointer-events: none;
+  direction: ltr;
+  zoom: calc(1 / var(--preview-scale, 1));
+}
+
+.sectionFrame:hover:not(:has(.frame:hover, .frame:focus-visible, .frame :focus-visible)) > .sectionToolbar,
+.sectionFrame > .sectionToolbar:has(:focus-visible),
+.sectionOpen > .sectionToolbar {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+:global(body[data-dragging-entry]) .sectionToolbar {
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* In the margin before the unit, so it doesn't move the text. */

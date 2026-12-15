@@ -150,8 +150,20 @@ export type AiSettingsView = {
   model: string;
   keyState: KeyState;
   presets?: Partial<Record<AiProvider, ProviderPreset>>;
+  /** The saved key's last four characters (ST4), or null. */
+  keyEnding: string | null;
+  /** The last connection test of what's chosen (E34-1), or null. */
+  test: { at: string; ok: boolean; seconds: number | null; error: string | null } | null;
   /** Saved in Settings; null for DOSSIER_AI_TIMEOUT_SECONDS's, or the provider's own. */
   timeoutSeconds: number | null;
   /** DOSSIER_AI_TIMEOUT_SECONDS, if it's set. */
   envTimeoutSeconds: number | null;
+  /** "Thinking" (E37-7); missing for a view that has none of its own, which is Automatic. */
+  thinking?: Thinking;
 };
+
+/** Whether the model may think before it answers (E37-7, public issue 181): as the server decides, or not at all. */
+export type Thinking = "auto" | "off";
+
+/** The providers "Thinking" applies to: an OpenAI-compatible server, and a local model, which may speak that API. Ollama, LM Studio and the hosted ones are asked in their own ways. */
+export const takesThinking = (provider: AiProvider) => provider === AiProvider.OPENAI || provider === AiProvider.LOCAL;

@@ -768,6 +768,7 @@ async function seed() {
       linkedin: "",
       summary: "",
       showAge: false,
+      links: [],
     },
     skills: [],
     experience: [],

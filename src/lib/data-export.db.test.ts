@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { encryptApiKey } from "@/lib/ai/api-key";
-import { encryptSecret, JOB_SOURCE_KEY } from "@/lib/secrets";
+import { encryptSecret, JOB_SOURCE_KEY, SCORING_AI_KEY } from "@/lib/secrets";
 import { createTestClient, resetDatabase } from "@/test/db";
 
 import { seedBuiltIns } from "../../prisma/seed/built-ins";
@@ -57,9 +57,18 @@ describe("buildExport (E10-4)", () => {
     expect(ledgerly.documents[0].id).toBe((await prisma().document.findFirstOrThrow({ where: { applicationId: ledgerly.id, kind: ledgerly.documents[0].kind } })).id);
   });
 
+  it("gives a big database two minutes, not Prisma's five seconds (public #176)", async () => {
+    const transaction = vi.spyOn(prisma(), "$transaction");
+    await buildExport(prisma(), { now });
+    expect(transaction).toHaveBeenCalledWith(expect.any(Function), { timeout: 120_000, maxWait: 10_000 });
+    transaction.mockRestore();
+  });
+
   it("leaves the API key out unless asked, and then gives it in plain text", async () => {
+    await prisma().setting.create({ data: { key: "scoringApiKeyEnc", value: encryptSecret(SCORING_AI_KEY, "sk-scoring", "s".repeat(32)) } });
     const without = await buildExport(prisma(), { now });
     expect(without).not.toHaveProperty("apiKey");
+    expect(JSON.stringify(without)).not.toContain("scoringApiKeyEnc");
     expect(JSON.stringify(without)).not.toContain("apiKeyEnc");
 
     const withKey = await buildExport(prisma(), { now, includeApiKey: true });
@@ -94,12 +103,19 @@ describe("buildExport (E10-4)", () => {
     await prisma().posting.create({ data: { source: "JSEARCH", externalId: "job-1", title: "Designer", savedAt: now } });
 
     const without = await buildExport(prisma(), { now });
-    expect(without).not.toHaveProperty("jobSourceKeys");
-    expect(JSON.stringify(without)).not.toMatch(/jsearchKeyEnc|adzunaKeyEnc/);
+    expect(without).not.toHaveProperty("portalKeys");
+    expect(JSON.stringify(without)).not.toMatch(/jsearchKeyEnc|adzunaKeyEnc|portalKeysEnc/);
     expect(without.postings).toEqual([expect.objectContaining({ externalId: "job-1", title: "Designer", savedAt: now })]);
 
+    // Keys saved before E22-3 come out by portal and field (version 12).
     const withKeys = await buildExport(prisma(), { now, includeApiKey: true });
-    expect(withKeys.jobSourceKeys).toEqual({ jsearch: "ak-test" });
+    expect(withKeys.portalKeys).toEqual({ JSEARCH: { key: "ak-test" } });
+
+    await prisma().setting.deleteMany({ where: { key: { in: ["jsearchKeyEnc", "adzunaKeyEnc"] } } });
+    await prisma().setting.create({ data: { key: "portalKeysEnc", value: JSON.stringify({ ADZUNA: { key: encryptSecret(JOB_SOURCE_KEY, "adz-new", "s".repeat(32)) } }) } });
+    const fromPortals = await buildExport(prisma(), { now, includeApiKey: true });
+    expect(fromPortals.portalKeys).toEqual({ ADZUNA: { key: "adz-new" } });
+    expect(fromPortals.settings.map((setting) => setting.key)).not.toContain("portalKeysEnc");
   });
 
   it("names the file after the day", () => {

@@ -3,7 +3,7 @@
 import { closestCenter, DndContext, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { toast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,21 @@ import type { EntryOrder } from "@/lib/profile";
 import { AddEntryButton, DragHandle, EmptyEntries, EntryCard, type Reorder } from "./entry-card";
 import { useTrackSave } from "@/components/save-tracker";
 
-type Summary = { title: string; subtitle: string; meta?: string; footnote?: string };
+import { useAskedEntry } from "./profile-id";
+
+type Summary = {
+  title: string;
+  subtitle: string;
+  meta?: string;
+  footnote?: string;
+  /** On the open card's header (E33-2): "Used in 6 of 7 resumes", green when used. */
+  usage?: string;
+  used?: boolean;
+  /** A last line on the closed card: "3 lines · used in 5 resumes". */
+  note?: string;
+  /** Something to fix, with a warning border on the closed card: "No lines yet: …". */
+  warning?: string;
+};
 
 /** How a list can be reordered (E4-9): by date until an entry is moved, then by hand. */
 export type Ordering = {
@@ -54,7 +68,10 @@ export function EntryList<T extends { id: string }>({
   renderForm: (item: T, options: { onChange: (item: T) => void; autoFocus: boolean }) => ReactNode;
 }) {
   const track = useTrackSave();
-  const [openId, setOpenId] = useState<string | null>(null);
+  // A link can ask for one entry (E36-11): it starts open, and comes into view.
+  const asked = useAskedEntry();
+  const [openId, setOpenId] = useState<string | null>(() => (asked !== null && items.some((item) => item.id === asked) ? asked : null));
+  const intoView = useCallback((card: HTMLElement | null) => card?.scrollIntoView?.({ block: "center" }), []);
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [mode, setMode] = useState<EntryOrder>(ordering?.mode ?? "date");
@@ -157,9 +174,15 @@ export function EntryList<T extends { id: string }>({
         {renderForm(item, { onChange: replace, autoFocus: createdId === item.id })}
       </EntryCard>
     );
-    if (!ordering || items.length < 2) return <div key={item.id}>{card()}</div>;
+    if (!ordering || items.length < 2) {
+      return (
+        <div key={item.id} ref={item.id === asked ? intoView : undefined}>
+          {card()}
+        </div>
+      );
+    }
     return (
-      <SortableEntry key={item.id} id={item.id}>
+      <SortableEntry key={item.id} id={item.id} intoView={item.id === asked ? intoView : undefined}>
         {(handle) =>
           card({
             handle,
@@ -225,11 +248,18 @@ export function EntryList<T extends { id: string }>({
 }
 
 /** A card that follows the pointer while it's dragged by its handle. */
-function SortableEntry({ id, children }: { id: string; children: (handle: ReactNode) => ReactNode }) {
+function SortableEntry({ id, intoView, children }: { id: string; /** Brings the card into view when it's the one a link asked for. */ intoView?: (card: HTMLElement | null) => void; children: (handle: ReactNode) => ReactNode }) {
   const { setNodeRef, setActivatorNodeRef, listeners, transform, transition, isDragging } = useSortable({ id });
+  const card = useCallback(
+    (element: HTMLDivElement | null) => {
+      setNodeRef(element);
+      intoView?.(element);
+    },
+    [setNodeRef, intoView],
+  );
   return (
     <div
-      ref={setNodeRef}
+      ref={card}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={isDragging ? "relative z-10 opacity-90 shadow-menu" : undefined}
     >

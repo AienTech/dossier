@@ -2,11 +2,12 @@
 
 import { Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { createContext, use, useEffect, useState, type ReactNode } from "react";
 
 import { BrandMark } from "@/components/brand-mark";
 import { cn } from "@/lib/cn";
-import { rememberPreference, SIDEBAR_COOKIE } from "@/lib/ui-preferences";
+import { APPLICATION_SIDEBAR_COOKIE, rememberPreference, SIDEBAR_COOKIE } from "@/lib/ui-preferences";
 
 interface SidebarContextType {
   collapsed: boolean;
@@ -46,28 +47,37 @@ export function useSidebarContext(): SidebarContextType {
   return use(CollapsedContext);
 }
 
+/** An application's own screen, where the sidebar keeps its own state (E27-8); not the list, nor New application. */
+const isApplicationScreen = (pathname: string | null) => /^\/applications\/[^/]+/.test(pathname ?? "");
+
 /**
  * The sidebar's frame:
- * - On desktop (md:): An in-flow collapsible sidebar (w-[260px] or w-12 icons).
+ * - On desktop (md:): An in-flow collapsible sidebar (w-[264px] or w-[60px] icons),
+ *   with an application screen keeping its own collapsed state (E27-8).
  * - On mobile (< md): An off-canvas slide-out drawer with a backdrop that closes
  *   cleanly on close button tap, backdrop tap, nav link click, or Escape key.
  */
 export function SidebarFrame({
   initialCollapsed,
+  initialApplicationCollapsed = true,
   brand,
   children,
 }: {
   initialCollapsed: boolean;
+  /** On an application's screen. */
+  initialApplicationCollapsed?: boolean;
   /** The logo, which the expand button replaces on hover while collapsed. */
   brand: ReactNode;
   children: ReactNode;
 }) {
-  const [collapsed, setCollapsed] = useState(initialCollapsed);
+  const onApplication = isApplicationScreen(usePathname());
+  const [elsewhere, setElsewhere] = useState(initialCollapsed);
+  const [onScreen, setOnScreen] = useState(initialApplicationCollapsed);
+  const collapsed = onApplication ? onScreen : elsewhere;
   const [mobileOpen, setMobileOpen] = useState(false);
-
   const change = (next: boolean) => {
-    setCollapsed(next);
-    rememberPreference(SIDEBAR_COOKIE, next ? "collapsed" : "expanded");
+    (onApplication ? setOnScreen : setElsewhere)(next);
+    rememberPreference(onApplication ? APPLICATION_SIDEBAR_COOKIE : SIDEBAR_COOKIE, next ? "collapsed" : "expanded");
   };
   const toggle = () => change(!collapsed);
   const closeMobile = () => setMobileOpen(false);
@@ -134,6 +144,7 @@ export function SidebarFrame({
 
       {/* Sidebar: Mobile slide-out drawer (< md) + Desktop sticky column (md:) */}
       <aside
+        aria-label="Sidebar"
         data-collapsed={collapsed || undefined}
         onClick={(e) => {
           const target = e.target as HTMLElement;
@@ -149,7 +160,7 @@ export function SidebarFrame({
           mobileOpen ? "translate-x-0" : "-translate-x-full",
           // Desktop Styling: in-flow sticky column
           "md:sticky md:top-0 md:h-screen md:shrink-0 md:self-start md:translate-x-0",
-          collapsed ? "md:w-12" : "md:w-[260px]",
+          collapsed ? "md:w-[60px]" : "md:w-[264px]",
         )}
       >
         <div

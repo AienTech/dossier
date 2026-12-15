@@ -1,8 +1,11 @@
-import type { Creativity } from "@/generated/prisma/enums";
+import type { Tone } from "@/generated/prisma/enums";
 import type { Extracted, Match } from "@/lib/application-data";
 import { citationText } from "@/lib/citation";
 import { factTexts, formatDateRange, formatMonthYear, languageLevelLabel, resumeCertifications, resumeCustomSections, resumePublications, type ProfileData } from "@/lib/profile";
 
+import { TONES } from "@/lib/tones";
+
+import { GUIDANCE, guidanceFor, isGuidanceKey, markedOwn, type Guidance, type WritingTask } from "../guidance";
 import type { AIProvider } from "../provider";
 
 /** A bullets field as lines, without its **bold** marks (#368). */
@@ -22,11 +25,13 @@ export type TaskOptions = {
   strict: boolean;
   /** SET-7: the language to write in, e.g. "Dutch"; the posting's language decides when null. */
   language: string | null;
+  /** The guidance the user changed (E39); anything missing is Dossier's own. */
+  guidance?: Guidance;
   signal?: AbortSignal;
 };
 
 /** A task's output, with the prompt version to save next to it. */
-export type TaskResult<T> = { data: T; promptVersion: string };
+type TaskResult<T> = { data: T; promptVersion: string };
 
 export type Task<I, O> = (provider: AIProvider, input: I, options: TaskOptions) => Promise<TaskResult<O>>;
 
@@ -116,8 +121,13 @@ export function postingForPrompt(posting: string): string {
   return `<posting>\n${posting.trim().slice(0, MAX_POSTING_CHARACTERS)}\n</posting>`;
 }
 
-/** What the model knows about the job for writing tasks. */
-export function jobForPrompt(extracted: Extracted, match: Match | null): string {
+/**
+ * What the model knows about the job for writing tasks. `numbered` gives each
+ * requirement its number `n`, for answers that say which requirements a line
+ * serves (E30-4).
+ */
+export function jobForPrompt(extracted: Extracted, match: Match | null, { numbered = false }: { numbered?: boolean } = {}): string {
+  const n = (index: number) => (numbered ? { n: index + 1 } : {});
   return JSON.stringify(
     {
       title: extracted.title,
@@ -125,13 +135,27 @@ export function jobForPrompt(extracted: Extracted, match: Match | null): string 
       role: extracted.role,
       location: extracted.location,
       requirements: match
-        ? match.items.map((item) => ({ requirement: item.requirement, inProfile: item.result, note: item.note }))
-        : extracted.requirements.map((requirement) => requirement.text),
+        ? match.items.map((item, index) => ({ ...n(index), requirement: item.requirement, ...(item.mustHave === undefined ? {} : { mustHave: item.mustHave }), inProfile: item.result, note: item.note }))
+        : extracted.requirements.map((requirement, index) => (numbered ? { ...n(index), requirement: requirement.text } : requirement.text)),
     },
     null,
     2,
   );
 }
+
+/** The requirements a writing task numbered (jobForPrompt `numbered`), by their text. */
+export function requirementTexts(extracted: Extracted, match: Match | null): string[] {
+  return match ? match.items.map((item) => item.requirement) : extracted.requirements.map((requirement) => requirement.text);
+}
+
+/** The requirements numbered `numbers` serves, by their text; unknown numbers are dropped. */
+export function servedRequirements(numbers: readonly number[] | null | undefined, texts: readonly string[]): string[] {
+  return [...new Set((numbers ?? []).flatMap((number) => texts[number - 1] ?? []))];
+}
+
+/** How a writing task says which requirements each part serves (E30-4). */
+export const SERVES_RULE =
+  "serves: for each part that asks for it, the numbers (n) of the job's requirements that part helps show the candidate meets. Only numbers from the job's list; an empty list when it serves none.";
 
 /** What the candidate tells the AI for this application (APP-15), for the user message; null without any. */
 export function applicationFacts(facts: string[]): string | null {
@@ -156,15 +180,27 @@ export function truthfulness(strict: boolean): string {
     : "Stay truthful to the candidate's profile and what they tell you. You may draw reasonable conclusions from it, but never invent employers, job titles, dates or credentials.";
 }
 
-/** House style for everything the model writes. */
-export const NO_EM_DASHES = "Never use em-dashes (\u2014). Use a comma, colon, full stop or parentheses instead.";
+// The guidance in a prompt (E39-1): how to write, which the user can change, as opposed to the
+// format around it. Each is the user's text where they changed it, else Dossier's own.
 
-/** SET-3, as wording, for every provider. */
-export const CREATIVITY: Record<Creativity, string> = {
-  FAITHFUL: "Stay close to the candidate's own wording; rephrase only where it makes things clearer.",
-  BALANCED: "Rephrase freely for clarity and relevance to this job, keeping every fact as it is.",
-  EXPRESSIVE: "Write with personality and varied phrasing. Only the wording is free: the facts stay exactly as they are.",
-};
+/** A prompt's own guidance, under a line that says what it is. */
+export function guidance(task: WritingTask, options: Pick<TaskOptions, "guidance">): string {
+  return `How to write it:\n${guidanceFor(task, options.guidance)}`;
+}
+
+/** The tone to write in, with what that tone means. */
+export function toneRule(tone: Tone, options: Pick<TaskOptions, "guidance">): string {
+  return `Tone: ${TONES[tone].label}. ${guidanceFor(`tone:${tone}`, options.guidance)}`;
+}
+
+/** SET-3: how freely to phrase. */
+export const creativityRule = (options: Pick<TaskOptions, "creativity" | "guidance">) => guidanceFor(`creativity:${options.creativity}`, options.guidance);
+
+/** The house style, for everything the model writes. */
+export const houseStyle = (options: Pick<TaskOptions, "guidance">) => guidanceFor("house-style", options.guidance);
+
+/** What a cover letter is for, for writing it and for writing a paragraph again. */
+export const letterApproach = (options: Pick<TaskOptions, "guidance">) => guidanceFor("letter-approach", options.guidance);
 
 /** SET-7: which language to write in. */
 export function languageRule(language: string | null): string {
@@ -173,15 +209,21 @@ export function languageRule(language: string | null): string {
     : "Write everything in the same language as the job posting.";
 }
 
+/** What a cover letter is for, as Dossier has it: it tells the reader what the resume can't, rather than repeating it. */
+export const COVER_LETTER_APPROACH = GUIDANCE["letter-approach"].text;
+
 /**
- * What a cover letter is for, for writing it and for writing a paragraph
- * again: it tells the reader what the resume can't, rather than repeating it.
+ * The version to save with what a prompt wrote (E39-4): the task's own, marked when the prompt it
+ * sent holds a text the user changed. It looks at the prompt itself and not at the settings, so
+ * a changed tone marks only what's written in that tone, and a changed prompt only what it wrote.
  */
-export const COVER_LETTER_APPROACH = `The reader has the resume already, so the letter must not repeat it: it says what the resume can't, and gives them a reason to read the resume differently.
-- Why this role, why this company and why now. Take the reasons from the posting, the profile and the candidate's facts; leave out a reason they don't back up rather than invent motives or facts about the company.
-- The problem the candidate would be hired to solve, as the posting shows it.
-- Above all, where the candidate has already solved that problem, or the closest one their profile shows: one or two specific stories (the challenge, the decisions made, the result, as far as the profile tells them) rather than a walk through their roles or a list of skills. What counts is having faced a similar challenge, not having held the right title.
-- Keep it short and specific. The aim isn't a letter that reads as well written but one that makes the reader want to talk to the candidate, so skip stock phrases such as "I am writing to apply" or "I am passionate about".`;
+export function writtenWith(version: string, instructions: string, options: Pick<TaskOptions, "guidance">): string {
+  const own = Object.entries(options.guidance ?? {}).some(([key, text]) => {
+    const mine = text?.trim();
+    return Boolean(mine) && isGuidanceKey(key) && mine !== GUIDANCE[key].text.trim() && instructions.includes(mine!);
+  });
+  return own ? markedOwn(version) : version;
+}
 
 /** Joins the parts of a system prompt. */
 export function system(...parts: (string | false | null | undefined)[]): string {

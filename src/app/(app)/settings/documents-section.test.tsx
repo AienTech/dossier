@@ -19,10 +19,10 @@ const initial: DocumentSettings = {
   dateFormat: "DAY_MONTH_YEAR",
   defaultTone: "WARM",
   docLanguage: null,
-  resumeLanguage: null,
   customLanguages: ["Farsi"],
   fileNamePattern: "{name} – {company} – {doc}",
   includeRefs: false,
+  entrySkills: true,
 };
 const preview = { name: "Jane Doe", company: "Ledgerly", role: "Senior Product Designer" };
 const open = () => render(<DocumentsSection initial={initial} preview={preview} />);
@@ -42,6 +42,7 @@ describe("Documents settings (E10-3)", () => {
     expect(screen.getByLabelText("Date format")).toHaveDisplayValue("27 September 2026");
     expect(screen.getByLabelText("Cover letter tone")).toHaveDisplayValue("Warm");
     expect(screen.getByRole("switch", { name: "Include references" })).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("switch", { name: "Show each entry's skills" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByLabelText("Documents to write")).toHaveDisplayValue("Resume and cover letter");
   });
 
@@ -64,6 +65,9 @@ describe("Documents settings (E10-3)", () => {
     expect(updateSettings).toHaveBeenLastCalledWith({ docLanguage: null });
     await user.click(screen.getByRole("switch", { name: "Include references" }));
     expect(updateSettings).toHaveBeenLastCalledWith({ includeRefs: true });
+    // The "Skills · …" line under each role and project (E36-3).
+    await user.click(screen.getByRole("switch", { name: "Show each entry's skills" }));
+    expect(updateSettings).toHaveBeenLastCalledWith({ entrySkills: false });
   });
 
   it("chooses which documents New application writes (#367)", async () => {
@@ -73,19 +77,6 @@ describe("Documents settings (E10-3)", () => {
     expect([...select.options].map((option) => option.text)).toEqual(["Resume and cover letter", "Resume only", "Cover letter only"]);
     await user.selectOptions(select, "Resume only");
     expect(updateSettings).toHaveBeenLastCalledWith({ documentsToWrite: "resume" });
-  });
-
-  it("picks the base resume's language from the built-in ones, English by default", async () => {
-    const user = userEvent.setup();
-    open();
-    const select = screen.getByLabelText("Base resume language") as HTMLSelectElement;
-    expect(select).toHaveDisplayValue("English");
-    expect(select.options).toHaveLength(21);
-    expect(select).toHaveAccessibleDescription("For its headings and dates. Tailored documents use their application's language.");
-    await user.selectOptions(select, "German");
-    expect(updateSettings).toHaveBeenLastCalledWith({ resumeLanguage: "German" });
-    await user.selectOptions(select, "English");
-    expect(updateSettings).toHaveBeenLastCalledWith({ resumeLanguage: null });
   });
 
   it("adds another language", async () => {

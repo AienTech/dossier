@@ -12,8 +12,8 @@ vi.mock("./actions", () => ({ saveBasics: vi.fn(async () => ({ ok: true, data: n
 vi.mock("@/components/toast", () => ({ toast: vi.fn() }));
 
 const empty: Basics = {
-  name: "", headline: "", email: "", phone: "", dob: "", website: "",
-  address: "", city: "", country: "", linkedin: "", summary: "", showAge: false,
+  name: "", headline: "", email: "", phone: "", dob: "",
+  address: "", city: "", country: "", summary: "", showAge: false, links: [],
 };
 
 function Harness({ initial = empty }: { initial?: Basics }) {
@@ -34,12 +34,63 @@ describe("BasicsSection", () => {
   it("has every Basics field, labelled, with the optional ones marked (#216)", () => {
     render(<Harness />);
     for (const label of [
-      "Full name", "Headline", "Email", "Phone (optional)", "Date of birth (optional)", "Website (optional)",
-      "Street address (optional)", "City", "Country", "LinkedIn (optional)",
+      "Full name", "Email", "Phone (optional)", "Date of birth (optional)",
+      "Street address (optional)", "City", "Country",
     ]) {
       expect(screen.getByLabelText(label)).toBeInTheDocument();
     }
     expect(screen.getByLabelText("Date of birth (optional)")).toHaveAttribute("type", "date");
+    // Website and LinkedIn are links now (E36-1), in a group of their own.
+    expect(screen.getByRole("group", { name: "Links (optional)" })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Website|LinkedIn/)).toBeNull();
+  });
+
+  describe("links (E36-1)", () => {
+    const two = { ...empty, links: [{ label: "LinkedIn", url: "linkedin.com/in/janedoe-example" }, { label: "Code", url: "github.com/janedoe-example" }] };
+
+    it("lists each link with what it's called and its address", () => {
+      render(<Harness initial={two} />);
+      expect(screen.getByLabelText("Link 1: what it's called")).toHaveValue("LinkedIn");
+      expect(screen.getByLabelText("Link 1: address")).toHaveValue("linkedin.com/in/janedoe-example");
+      expect(screen.getByLabelText("Link 2: what it's called")).toHaveValue("Code");
+      expect(screen.getByRole("button", { name: "Move link 1 up" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Move link 2 down" })).toBeDisabled();
+    });
+
+    it("adds a link, names it after its site once the address is typed, and saves", async () => {
+      render(<Harness />);
+      fireEvent.click(screen.getByRole("button", { name: "Add a link" }));
+      const address = screen.getByLabelText("Link 1: address");
+      fireEvent.change(address, { target: { value: "github.com/janedoe-example" } });
+      await act(async () => fireEvent.blur(address));
+      expect(screen.getByLabelText("Link 1: what it's called")).toHaveValue("GitHub");
+      await act(async () => vi.advanceTimersByTimeAsync(500));
+      expect(saveBasics).toHaveBeenLastCalledWith({ profileId: "", ...empty, links: [{ label: "GitHub", url: "github.com/janedoe-example" }] });
+    });
+
+    it("keeps the label you gave it", async () => {
+      render(<Harness initial={two} />);
+      const address = screen.getByLabelText("Link 2: address");
+      fireEvent.change(address, { target: { value: "gitlab.com/janedoe-example" } });
+      await act(async () => fireEvent.blur(address));
+      expect(screen.getByLabelText("Link 2: what it's called")).toHaveValue("Code");
+    });
+
+    it("moves and removes links", async () => {
+      render(<Harness initial={two} />);
+      fireEvent.click(screen.getByRole("button", { name: "Move link 2 up" }));
+      expect(screen.getByLabelText("Link 1: what it's called")).toHaveValue("Code");
+      fireEvent.click(screen.getByRole("button", { name: "Remove link 1" }));
+      expect(screen.getByLabelText("Link 1: what it's called")).toHaveValue("LinkedIn");
+      expect(screen.queryByLabelText("Link 2: address")).toBeNull();
+      await act(async () => vi.advanceTimersByTimeAsync(500));
+      expect(saveBasics).toHaveBeenLastCalledWith({ profileId: "", ...empty, links: [two.links[0]] });
+    });
+
+    it("stops offering more at eight", () => {
+      render(<Harness initial={{ ...empty, links: Array.from({ length: 8 }, (_, index) => ({ label: `Site ${index}`, url: `example.com/${index}` })) }} />);
+      expect(screen.queryByRole("button", { name: "Add a link" })).toBeNull();
+    });
   });
 
   it("autosaves 500 ms after typing stops", async () => {
@@ -48,14 +99,14 @@ describe("BasicsSection", () => {
     await act(async () => vi.advanceTimersByTimeAsync(499));
     expect(saveBasics).not.toHaveBeenCalled();
     await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(saveBasics).toHaveBeenCalledWith({ ...empty, name: "Jane Doe" });
+    expect(saveBasics).toHaveBeenCalledWith({ profileId: "", ...empty, name: "Jane Doe" });
   });
 
   it("saves right away when leaving a field", async () => {
     render(<Harness />);
     fireEvent.change(screen.getByLabelText("City"), { target: { value: "Rotterdam" } });
     await act(async () => fireEvent.blur(screen.getByLabelText("City")));
-    expect(saveBasics).toHaveBeenCalledWith({ ...empty, city: "Rotterdam" });
+    expect(saveBasics).toHaveBeenCalledWith({ profileId: "", ...empty, city: "Rotterdam" });
   });
 
   it("explains the age option, with the computed age once there's a date of birth", () => {
@@ -76,12 +127,13 @@ describe("BasicsSection", () => {
 
     await act(async () => fireEvent.blur(email));
     expect(email).toHaveAccessibleDescription("That doesn't look like an email address yet.");
-    expect(saveBasics).toHaveBeenCalledWith({ ...empty, email: "jane@" });
+    expect(saveBasics).toHaveBeenCalledWith({ profileId: "", ...empty, email: "jane@" });
 
     fireEvent.change(email, { target: { value: "jane.doe@example.com" } });
     expect(email).not.toHaveAccessibleDescription();
 
-    const website = screen.getByLabelText("Website (optional)");
+    fireEvent.click(screen.getByRole("button", { name: "Add a link" }));
+    const website = screen.getByLabelText("Link 1: address");
     fireEvent.change(website, { target: { value: "example.com" } });
     await act(async () => fireEvent.blur(website));
     expect(website).not.toHaveAccessibleDescription();
@@ -93,6 +145,6 @@ describe("BasicsSection", () => {
     render(<Harness initial={{ ...empty, dob: "1992-04-18" }} />);
     fireEvent.click(screen.getByRole("checkbox", { name: /Show my age/ }));
     await act(async () => vi.advanceTimersByTimeAsync(500));
-    expect(saveBasics).toHaveBeenCalledWith({ ...empty, dob: "1992-04-18", showAge: true });
+    expect(saveBasics).toHaveBeenCalledWith({ profileId: "", ...empty, dob: "1992-04-18", showAge: true });
   });
 });

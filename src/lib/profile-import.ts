@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { LanguageLevel } from "@/generated/prisma/enums";
 import { BASICS_FIELDS, type BasicsField } from "@/lib/profile";
+import { levelRangeSchema } from "@/lib/profile-levels";
 
 // A profile read from a resume file (E4-10, PRO-12), as the preview shows it
 // and the import applies it. Anything the file's text doesn't contain is
@@ -24,16 +25,16 @@ export const BASICS_LABELS: Record<BasicsField, string> = {
   email: "Email",
   phone: "Phone",
   dob: "Date of birth",
-  website: "Website",
   address: "Street address",
   city: "City",
   country: "Country",
-  linkedin: "LinkedIn",
   summary: "About you",
 };
 
 export const importedProfileSchema = z.object({
   basics: z.partialRecord(z.enum(BASICS_FIELDS), z.string()),
+  /** The candidate's own links (E36-1); absent in readings made before 1.16. */
+  links: z.array(z.object({ label: z.string(), url: z.string() })).default([]),
   skills: z.array(z.object({ name: z.string(), found: z.boolean() })),
   languages: z.array(z.object({ name: z.string(), level: z.enum(LanguageLevel), levelGiven: z.boolean() })),
   experience: z.array(
@@ -78,6 +79,8 @@ export const importedProfileSchema = z.object({
   ),
   /** What the model gave that wasn't kept, and why (#371): "Country “Oregon”: not a country". Absent in older readings. */
   leftOut: z.array(z.string()).default([]),
+  /** The levels it points to (E24-3), for a profile without them; absent in readings made before. */
+  levels: levelRangeSchema.nullable().default(null),
 });
 export type ImportedProfile = z.infer<typeof importedProfileSchema>;
 

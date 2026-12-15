@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { isAiConfigured } from "@/lib/ai/config";
 import { findUnfinishedJobs } from "@/lib/jobs/runner";
 import { loadProfile } from "@/lib/profile-data";
+import { listProfiles } from "@/lib/profiles";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 import { scoringProblem } from "@/lib/scoring";
 import { loadStartupJobs, STARTUP_JOBS_KEY } from "@/lib/startups/jobs";
@@ -25,13 +26,14 @@ const VIEW_MARK_MS = 60 * 60 * 1000;
  */
 export default async function StartupsPage({ searchParams }: PageProps<"/startups">) {
   const filter = startupFilterFromParams(await searchParams);
-  const [profile, settings, aiReady, [running], [findingJobs], scoring] = await Promise.all([
+  const [profile, settings, aiReady, [running], [findingJobs], scoring, profiles] = await Promise.all([
     loadProfile(),
     loadSettings(),
     isAiConfigured(),
     findUnfinishedJobs(STARTUPS_JOB_KEY),
     findUnfinishedJobs(STARTUP_JOBS_KEY),
     scoringProblem(),
+    listProfiles(),
   ]);
   const place = placeOf(profile.basics);
   const now = new Date();
@@ -43,10 +45,6 @@ export default async function StartupsPage({ searchParams }: PageProps<"/startup
     <StartupsScreen
       filter={filter}
       list={list}
-      roles={await loadStartupJobs(list.startups.map((startup) => startup.id))}
-      lastJobsRun={settings.startupJobsLastRun}
-      jobsJobId={findingJobs?.id ?? null}
-      scoringProblem={scoring}
       lastRefresh={settings.startupsLastRefresh}
       refreshJobId={running?.id ?? null}
       city={place.city}
@@ -54,6 +52,7 @@ export default async function StartupsPage({ searchParams }: PageProps<"/startup
       headline={profile.basics.headline.trim()}
       aiReady={aiReady}
       today={now.toISOString()}
+      profileNames={profiles.length > 1 ? Object.fromEntries(profiles.map((entry) => [entry.id, entry.name])) : {}}
     />
   );
 }

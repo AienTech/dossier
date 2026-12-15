@@ -1,60 +1,75 @@
 import "server-only";
 
-import { getAiProvider } from "@/lib/ai";
-import { isAiConfigured } from "@/lib/ai/config";
 import { AiError } from "@/lib/ai/errors";
-import { loadTaskOptions } from "@/lib/ai/task-options";
-import { scorePosting } from "@/lib/ai/tasks";
-import type { PostingFit } from "@/lib/fit";
-import { postingText, type FoundPosting } from "@/lib/job-search/search";
-import type { ProfileData } from "@/lib/profile";
-import { recordUsage } from "@/lib/usage-data";
 import type { AiProvider } from "@/generated/prisma/enums";
+import { fitFromAnswers, type PostingFit } from "@/lib/fit";
+import { loadSettings, saveSettings } from "@/lib/settings-data";
 
-import { jevKey, loadScoringConfig, type ScoringConfig } from "./config";
-import { scoreWithJev } from "./jev";
+import { loadScoringConfig, type ScoringConfig } from "./config";
+import { SCORING_MODELS } from "./models";
+import type { ScoringPosting, ScoringProfile } from "./questions";
+import type { Scorer } from "./scorers";
 
-// Scoring a posting against the profile (#208, #274), with whatever Settings →
-// Scoring chose: the AI model's score-posting, or Jev. Find jobs' Score and
-// the job agent both come here.
+export { loadScoringProfile } from "./profile";
 
-export type ScorablePosting = Pick<FoundPosting, "title" | "company" | "place" | "remote" | "salary" | "description">;
+// Scoring a posting against a profile (#208, #274, E25): the scoring model
+// Settings → Scoring chose answers the engine's questions, and Dossier adds
+// the answers up with the weights and caps (factors.ts). Positions' Score,
+// New application's score and the job agent all come here.
 
-/** Scores one posting; `scoredWith` is kept with the score (PostingScore). */
-export type PostingScorer = (posting: ScorablePosting, profile: ProfileData, signal: AbortSignal) => Promise<{ data: PostingFit; scoredWith: string }>;
+/** Scores one posting against one profile; `scoredWith` is kept with the score (PostingScore). */
+export type PostingScorer = (posting: ScoringPosting, profile: ScoringProfile, signal: AbortSignal) => Promise<{ data: PostingFit; scoredWith: string }>;
 
-export const AI_PROVIDER_MISSING = "Choose an AI provider in Settings → AI provider first.";
-
-/** Why postings can't be scored, in words, or null when the chosen scorer is set up. */
+/** Why postings can't be scored, in words, or null when the chosen scoring model is set up. */
 export async function scoringProblem(config?: ScoringConfig): Promise<string | null> {
   const settled = config ?? (await loadScoringConfig());
-  if (settled.scorer === "JEV") return jevKey(settled).problem;
-  return (await isAiConfigured()) ? null : AI_PROVIDER_MISSING;
+  return SCORING_MODELS[settled.scorer].problem(settled);
 }
 
 /**
- * The scorer Settings → Scoring chose, set up once for any number of
+ * The scoring model Settings → Scoring chose, set up once for any number of
  * postings. Fails as an AiError when it isn't set up.
  */
 export async function loadPostingScorer(
-  providerOverride?: AiProvider | null,
-  modelOverride?: string | null,
+  _providerOverride?: AiProvider | null,
+  _modelOverride?: string | null,
 ): Promise<PostingScorer> {
   const config = await loadScoringConfig();
-  if (config.scorer === "JEV") {
-    const jev = jevKey(config);
-    if (jev.problem !== null) throw AiError.config(jev.problem);
-    const { key } = jev;
-    return (posting, profile, signal) => scoreWithJev(posting, profile, { key, signal, onUsage: recordUsage });
-  }
-  if (!(await isAiConfigured())) throw AiError.config(AI_PROVIDER_MISSING);
-  const [provider, options] = await Promise.all([
-    getAiProvider(providerOverride, modelOverride),
-    loadTaskOptions(),
-  ]);
+  const answer = await SCORING_MODELS[config.scorer].load(config);
+  // Whether the last score failed because its model couldn't be reached (E37-2). Settings says so until a score
+  // works again; kept here so a run of scores writes it once, not once a posting.
+  let unreachable = (await loadSettings()).scoringUnreachable !== null;
   return async (posting, profile, signal) => {
-    const { title, company, place, remote, salary } = posting;
-    const { data, promptVersion } = await scorePosting(provider, { posting: postingText(posting), title, company, place, remote, salary, profile }, { ...options, signal });
-    return { data, scoredWith: promptVersion };
+    try {
+      const { answers, scoredWith } = await answer(posting, profile, signal);
+      if (unreachable) {
+        unreachable = false;
+        await saveSettings({ scoringUnreachable: null });
+      }
+      return { data: fitFromAnswers(answers), scoredWith };
+    } catch (error) {
+      if (error instanceof AiError && error.kind === "unreachable") {
+        unreachable = true;
+        await saveSettings({ scoringUnreachable: { at: new Date().toISOString(), message: error.message } });
+      }
+      throw error;
+    }
   };
+}
+
+/** "Test connection" for a scoring model (E25-2): one short question, timed. */
+export async function testScorer(scorer: Scorer, timeoutMs: number): Promise<{ connected: true; model: string; seconds: number } | { connected: false; message: string }> {
+  const config = await loadScoringConfig();
+  const problem = await SCORING_MODELS[scorer].problem(config);
+  if (problem) return { connected: false, message: problem };
+  const started = performance.now();
+  try {
+    const { model } = await SCORING_MODELS[scorer].test(config, timeoutMs);
+    // The model in use answers again: what the last score ran into is over.
+    if (scorer === config.scorer) await saveSettings({ scoringUnreachable: null });
+    return { connected: true, model, seconds: Math.round((performance.now() - started) / 100) / 10 };
+  } catch (error) {
+    if (error instanceof AiError) return { connected: false, message: error.message };
+    throw error;
+  }
 }

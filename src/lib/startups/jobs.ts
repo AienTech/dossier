@@ -13,6 +13,8 @@ import { postingStates } from "@/lib/postings";
 import { prisma } from "@/lib/prisma";
 import type { ProfileData } from "@/lib/profile";
 import { loadProfile } from "@/lib/profile-data";
+import { loadScoringProfile } from "@/lib/scoring";
+import { profileIdOr } from "@/lib/profiles";
 import { loadPostingScorer, scoringProblem } from "@/lib/scoring";
 import { saveSettings } from "@/lib/settings-data";
 
@@ -219,7 +221,8 @@ export async function scoreStartupJobs(limit: number, signal: AbortSignal, step:
   if (todo.length === 0) return { scored: 0, problem: null };
 
   await step(`Scoring the ${todo.length} closest ${todo.length === 1 ? "role" : "roles"} against your profile`);
-  const [score, profile] = await Promise.all([loadPostingScorer(), loadProfile()]);
+  const profileId = await profileIdOr(null);
+  const [score, profile] = await Promise.all([loadPostingScorer(), loadScoringProfile(profileId)]);
   let scored = 0;
   let stopped: string | null = null;
   for (const { externalId } of todo) {
@@ -229,7 +232,7 @@ export async function scoreStartupJobs(limit: number, signal: AbortSignal, step:
       if (!posting) continue;
       const { data, scoredWith } = await score(posting, profile, signal);
       if (signal.aborted) break;
-      await saveScore(posting, data, scoredWith);
+      await saveScore(posting, data, scoredWith, profileId);
       scored += 1;
     } catch (error) {
       if (error instanceof AiError) {

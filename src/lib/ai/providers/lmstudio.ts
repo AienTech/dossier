@@ -11,7 +11,7 @@ import { timedFetch } from "./timed-fetch";
 import { OpenAICompatibleProvider } from "./openai-compatible";
 
 /** The context Dossier's prompts need, as for Ollama. */
-export const LMSTUDIO_CONTEXT_TOKENS = 16_384;
+const LMSTUDIO_CONTEXT_TOKENS = 16_384;
 
 /** Room for a model to think before it writes; the thinking counts towards `max_tokens`. */
 const THINKING_TOKENS = 4_096;
@@ -57,8 +57,12 @@ export class LmStudioProvider extends OpenAICompatibleProvider {
   protected override async chat(call: ChatCall): Promise<ChatAnswer> {
     try {
       await this.ready(call.model, call.signal);
-      const thinking = this.reasoningEffort(call) === "none" ? 0 : THINKING_TOKENS;
-      return await super.chat({ ...call, maxTokens: call.maxTokens + thinking });
+      if (this.reasoningEffort(call) === "none") return await super.chat(call);
+      const answer = await super.chat({ ...call, maxTokens: call.maxTokens + THINKING_TOKENS });
+      // The thinking used up the room for the answer, and more wouldn't fit
+      // the context (public #182): once more, without thinking, as for reading.
+      if (!answer.cutOff || !answer.thought) return answer;
+      return await super.chat({ ...call, effort: "low" });
     } catch (error) {
       throw this.plainly(error, call.model);
     }

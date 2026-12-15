@@ -1,16 +1,20 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 
-import { loadAiConfig, loadAiSettingsView } from "@/lib/ai/config";
-import { jobSearchView, loadJobSearchConfig } from "@/lib/job-search/config";
+import { loadAiConfig, loadAiSettingsView, loadAiSettingsViewFor } from "@/lib/ai/config";
+import { agentPortal, jobSearchView, loadJobSearchConfig } from "@/lib/job-search/config";
+import { portalUpdates } from "@/lib/portals/updates";
 import { COUNTRIES } from "@/lib/job-search/countries";
 import { isDesktopApp } from "@/lib/desktop";
 import { loadSearch } from "@/lib/posting-searches";
+import { agentPortals } from "@/lib/agent/run";
 import { listAgentSearches } from "@/lib/agent/searches";
+import { promptCatalog } from "@/lib/ai/prompt-catalog";
 import { providerOption } from "@/lib/ai/provider-options";
 import { lastNightlyBackup } from "@/lib/backup-schedule";
 import { backupsDir } from "@/lib/backups";
 import { mcpUrl } from "@/lib/connector/oauth";
+import { listPersonalTokens } from "@/lib/connector/personal-tokens";
 import { exportFileName } from "@/lib/data-export";
 import { isSqliteUrl } from "@/lib/database";
 import { env } from "@/lib/env";
@@ -22,49 +26,70 @@ import { prisma } from "@/lib/prisma";
 import { loadProfileName } from "@/lib/profile-data";
 import { scoringProblem } from "@/lib/scoring";
 import { loadScoringConfig, scoringView } from "@/lib/scoring/config";
+import { agentCoversOf } from "@/lib/settings";
 import { loadSettings } from "@/lib/settings-data";
+import { loadSettingsStatus } from "@/lib/settings-status-data";
 import { availableUpdate } from "@/lib/update-check";
 import { USAGE_PING_HOST, usagePingChoice } from "@/lib/usage-ping";
 
 import { AgentSection } from "./agent-section";
+import { PortalCatalog } from "./browse-portals";
 import { AiBehaviour } from "./ai-behaviour";
-import { AiProviderSection } from "./ai-provider-section";
+import { AiDataFlows } from "./ai-data-flows";
+import { AiProviderSection, ScoringProviderSwitch } from "./ai-provider-section";
 import { DataSection } from "./data-section";
 import { DocumentsSection } from "./documents-section";
+import { PromptsSection } from "./prompts-section";
 import { GoogleSection } from "./google-section";
 import { GoogleNotice } from "./google-notice";
 import { JobSearchSection } from "./job-search-section";
 import { ScoringSection } from "./scoring-section";
 import { AboutSection, type AboutFacts, type UsagePingView } from "./about-section";
 import { ConnectorSection } from "./connector-section";
+import { NotificationsSection } from "./notifications-section";
 import { settingsSectionFromParam } from "./sections";
+import { SettingsOverview } from "./settings-overview";
 import { SettingsScreen } from "./settings-screen";
+import { listProfiles, profileSearchDefaults } from "@/lib/profiles";
+import { listChannels, listDeliveries } from "@/lib/notifications/store";
 
 export const metadata: Metadata = { title: "Settings" };
 
-/** Settings (PRD §6.8); the section is in `?section=` (E10-1). */
+/** Settings (PRD §6.8); the section is in `?section=` (E10-1), and without one the overview (E34-2). */
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
   const params = await searchParams;
   const section = settingsSectionFromParam(params.section);
-  const settings = await loadSettings();
+  const [settings, status, aiView, scoringAiView] = await Promise.all([
+    loadSettings(),
+    loadSettingsStatus(),
+    section === "ai" ? loadAiSettingsView() : null,
+    section === "ai" || section === "scoring" ? loadAiSettingsViewFor("scoring") : null,
+  ]);
 
   return (
-    <SettingsScreen section={section}>
-      {section === "ai" ? (
+    <SettingsScreen
+      section={section}
+      status={status}
+      aside={aiView ? <AiDataFlows initial={{ provider: aiView.provider, baseUrl: aiView.baseUrl }} /> : section === "jobs" ? <PortalCatalog /> : undefined}
+    >
+      {section === "overview" ? (
+        <SettingsOverview status={status} />
+      ) : aiView ? (
         <>
-          <AiProviderSection initial={await loadAiSettingsView()} />
-          <AiBehaviour initial={{ creativity: settings.creativity, strict: settings.strict, showDiff: settings.showDiff }} />
+          <AiProviderSection initial={aiView} />
+          <ScoringProviderSwitch initial={scoringAiView} />
+          <AiBehaviour initial={{ creativity: settings.creativity, strict: settings.strict, showDiff: settings.showDiff, dailyNoteAi: settings.dailyNoteAi }} />
         </>
       ) : section === "jobs" ? (
-        <JobSearchSection initial={jobSearchView(await loadJobSearchConfig())} />
+        <JobSearchSection initial={await jobSearchViewWithUpdates()} archiveDays={settings.archiveAfterDays} excludedEmployers={settings.excludedEmployers} />
       ) : section === "scoring" ? (
-        <ScoringSection initial={scoringView(await loadScoringConfig())} />
+        <ScoringSection initial={scoringView(await loadScoringConfig())} scoringModel={scoringAiView?.model ?? null} />
       ) : section === "agent" ? (
         <AgentSection
           initial={{
             enabled: settings.agentEnabled,
             hour: settings.agentHour,
-            minScore: settings.agentMinScore,
+            covers: agentCoversOf(settings),
             maxScores: settings.agentMaxScores,
             maxDrafts: settings.agentMaxDrafts,
             autoDraft: settings.agentAutoDraft,
@@ -79,12 +104,16 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           }}
           searches={await listAgentSearches()}
           suggestedQuery={(await loadSearch())?.query}
-          source={(await loadJobSearchConfig()).source}
+          profiles={await Promise.all((await listProfiles()).map(async (profile) => ({ ...profile, defaults: await profileSearchDefaults(profile.id) })))}
+          source={agentPortal(await loadJobSearchConfig())}
+          sources={agentPortals(await loadJobSearchConfig())}
           scoring={await scoringReadiness()}
           countries={COUNTRIES}
           timeZone={await lastKnownTimeZone()}
           onlyWhileOpen={isDesktopApp()}
         />
+      ) : section === "notifications" ? (
+        <NotificationsSection initial={{ channels: await listChannels(), log: await listDeliveries() }} />
       ) : section === "google" ? (
         <>
           <GoogleNotice outcome={typeof params.google === "string" ? params.google : null} />
@@ -112,13 +141,13 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         </>
       ) : section === "connector" ? (
         <ConnectorSection
-          initial={{ on: settings.connectorEnabledAt !== null, redirects: settings.connectorRedirects, refused: settings.connectorRefused }}
+          initial={{ on: settings.connectorEnabledAt !== null, redirects: settings.connectorRedirects, refused: settings.connectorRefused, tokens: await listPersonalTokens() }}
           address={mcpUrl(env.DOSSIER_PUBLIC_URL ?? (await requestOrigin()))}
           inDesktopApp={isDesktopApp()}
         />
       ) : section === "data" ? (
         <DataSection
-          hasApiKey={[settings.apiKeyEnc, settings.jsearchKeyEnc, settings.adzunaKeyEnc, settings.franceTravailSecretEnc].some((key) => key !== null)}
+          hasApiKey={[settings.apiKeyEnc, settings.jsearchKeyEnc, settings.adzunaKeyEnc, settings.franceTravailSecretEnc].some((key) => key !== null) || Object.keys(settings.portalKeysEnc).length > 0}
           exportName={exportFileName()}
           backups={{
             on: settings.nightlyBackup,
@@ -130,6 +159,9 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           }}
           jobRetentionHours={settings.jobRetentionHours}
         />
+      ) : section === "prompts" ? (
+        // The fixed parts as they are with today's settings: "Never invent experience", and the language.
+        <PromptsSection prompts={promptCatalog(settings.guidance, { strict: settings.strict, language: settings.docLanguage })} />
       ) : section === "documents" ? (
         <DocumentsSection
           // Only these fields: the settings also hold the encrypted API key, which never leaves the server.
@@ -138,10 +170,10 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             dateFormat: settings.dateFormat,
             defaultTone: settings.defaultTone,
             docLanguage: settings.docLanguage,
-            resumeLanguage: settings.resumeLanguage,
             customLanguages: settings.customLanguages,
             fileNamePattern: settings.fileNamePattern,
             includeRefs: settings.includeRefs,
+            entrySkills: settings.entrySkills,
             documentsToWrite: settings.documentsToWrite,
           }}
           preview={await filePreview()}
@@ -218,4 +250,10 @@ async function aboutFacts(): Promise<AboutFacts> {
 async function usagePingView(): Promise<UsagePingView> {
   const settings = await loadSettings();
   return { host: USAGE_PING_HOST, ...usagePingChoice(settings), id: settings.usagePingId, production: process.env.NODE_ENV === "production" };
+}
+
+/** Settings → Job search's portals, each with its update from the catalog (E23-5). */
+async function jobSearchViewWithUpdates() {
+  const config = await loadJobSearchConfig();
+  return jobSearchView(config, await portalUpdates(config));
 }

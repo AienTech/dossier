@@ -9,27 +9,39 @@ import { action, ActionError } from "@/lib/action";
 import { lockAgentSearches } from "@/lib/agent/searches";
 import { AiError, createProvider } from "@/lib/ai";
 import { applyApiKeyChange } from "@/lib/ai/api-key";
-import { keyStateOf, loadAiConfig, resolveAiConfig, sameServer } from "@/lib/ai/config";
+import { keyEnding, keyStateOf, loadAiConfig, loadAiSettingsView, resolveAiConfig, sameServer } from "@/lib/ai/config";
+import { listModelsFor, saveKeyFor, saveProviderFor, testConnectionFor } from "@/lib/ai/purpose-settings";
 import { AI_TIMEOUT_LIMITS, type KeyState } from "@/lib/ai/provider-options";
 import { DOCUMENT_LANGUAGES } from "@/lib/document-language";
+import { employersFromText } from "@/lib/job-search/employers";
 import { deleteAllBackups } from "@/lib/backups";
 import { env } from "@/lib/env";
 import { JobSearchError, testSource } from "@/lib/job-search";
-import { credentialsFor, jobSearchView, loadJobSearchConfig, requestContext } from "@/lib/job-search/config";
-import { JOB_SOURCES, JSEARCH_HOSTS } from "@/lib/job-search/search";
+import { credentialsFor, jobSearchView, loadJobSearchConfig, portalSetup, requestContext, savePortals } from "@/lib/job-search/config";
+import { sourceIdSchema, type JobSource } from "@/lib/job-search/search";
+import { sourceInfo } from "@/lib/job-search/sources";
+import { BUILT_IN_PORTALS } from "@/lib/portals/built-in";
+import { catalogView, isReviewed, loadCatalog, readCatalog } from "@/lib/portals/catalog";
+import { portalUpdates, updateFor } from "@/lib/portals/updates";
+import { fetchConfigText, installPortal, loadInstalledPortals, MAX_CONFIG_BYTES, previewConfig, removeInstalledPortal } from "@/lib/portals/installed";
+import { listEntries } from "@/lib/portals/list-field";
 import { cancelJob, startJob } from "@/lib/jobs/runner";
 import { checkForUpdate } from "@/lib/update-check";
 import { redirectProblem } from "@/lib/connector/oauth";
+import { createPersonalToken, listPersonalTokens, revokeAllPersonalTokens, revokePersonalToken } from "@/lib/connector/personal-tokens";
 import { countTailoredDocuments, deleteAllDownloads, zipPdfsJob } from "@/lib/jobs/zip-pdfs";
 import { disconnectGoogle } from "@/lib/google/account";
 import { prisma } from "@/lib/prisma";
-import { jevKey, loadScoringConfig, scoringView } from "@/lib/scoring/config";
-import { SCORERS } from "@/lib/scoring/scorers";
-import { askJev } from "@/lib/scoring/typesafe";
-import { applySecretChange, JOB_SOURCE_KEY, TYPESAFE_KEY } from "@/lib/secrets";
+import { loadScoringConfig, SCORER_KEY_CONTEXT, scoringView } from "@/lib/scoring/config";
+import { testScorer } from "@/lib/scoring";
+import { SCORER_INFO, SCORERS } from "@/lib/scoring/scorers";
+import { applySecretChange, JOB_SOURCE_KEY } from "@/lib/secrets";
 
 import { seedBuiltIns } from "../../../../prisma/seed/built-ins";
-import { DOCUMENTS_TO_WRITE, isJobRetention } from "@/lib/settings";
+import { DOCUMENTS_TO_WRITE, isArchiveDays, isJobRetention } from "@/lib/settings";
+import { firstProfileId } from "@/lib/profiles";
+import { isGuidanceKey, type GuidanceKey } from "@/lib/ai/guidance";
+import { GuidanceTooLong, restoreGuidance, saveGuidance } from "@/lib/guidance-settings";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 
 // Settings → AI provider (E6-3). Every field saves on its own, so a test
@@ -39,6 +51,11 @@ import { loadSettings, saveSettings } from "@/lib/settings-data";
 async function currentKeyState(): Promise<KeyState> {
   const saved = await loadSettings();
   return keyStateOf(saved, resolveAiConfig(saved, env));
+}
+
+/** The saved key's last four characters (ST4), for the masked field. */
+async function currentKeyEnding(): Promise<string | null> {
+  return keyEnding(await loadSettings());
 }
 
 /**
@@ -104,9 +121,12 @@ export const saveAiProvider = action(
       model: targetModel || null,
       apiKeyEnc,
       ...perProviderUpdates,
+      // Another provider, address or model: what the last score couldn't reach is no longer what's asked (E37-2).
+      scoringUnreachable: null,
     });
     return {
       keyState: await currentKeyState(),
+      keyEnding: await currentKeyEnding(),
       ...(keyRemoved ? { keyRemoved } : {}),
     };
   },
@@ -132,7 +152,7 @@ export const saveApiKey = action(
       // Until now the provider came from DOSSIER_AI_*; the key makes it a saved choice.
       ...(current.provider ? {} : { provider }),
     });
-    return { keyState: await currentKeyState() };
+    return { keyState: await currentKeyState(), keyEnding: await currentKeyEnding() };
   },
 );
 
@@ -148,6 +168,15 @@ export const saveAiTimeout = action(
     return { seconds };
   },
 );
+
+/**
+ * "Thinking" in Settings → AI provider (E37-7, public issue 181): Automatic, or Off. The last connection test was
+ * of the other way of asking, so it no longer counts.
+ */
+export const saveAiThinking = action(z.object({ thinking: z.enum(["auto", "off"]) }), async ({ thinking }) => {
+  await saveSettings({ aiThinking: thinking, aiTest: null });
+  return { thinking };
+});
 
 /** The models the saved server offers, for the model select. */
 export const listAiModels = action(
@@ -168,84 +197,284 @@ export const listAiModels = action(
 /** A test connection on a stop-watch has no business waiting minutes. */
 const TEST_TIMEOUT_MS = 60_000;
 
-/** "Test connection" (SET-2): a short prompt to the saved provider, timed. */
+/**
+ * "Test connection" (SET-2): a short prompt to the saved provider, timed.
+ * The result is kept (E34-1), with what it tested, for the section and the
+ * overview; a change to the provider, address or model makes it old.
+ */
 export const testAiConnection = action(z.object({}), async () => {
+  // What it tests, read without the key, so a key that can't be read is a result too.
+  const { provider: chosen, baseUrl, model: chosenModel } = await loadAiSettingsView();
+  const tested = { at: new Date().toISOString(), provider: chosen, baseUrl, model: chosenModel };
   try {
     const config = await loadAiConfig();
     const provider = createProvider({ ...config, timeoutMs: Math.min(config.timeoutMs, TEST_TIMEOUT_MS) });
     const { model, latencyMs } = await provider.test();
-    return { connected: true as const, model, seconds: Math.round(latencyMs / 100) / 10 };
+    const seconds = Math.round(latencyMs / 100) / 10;
+    await saveSettings({ aiTest: { ...tested, ok: true, seconds, error: null } });
+    return { connected: true as const, model, seconds, at: tested.at };
   } catch (error) {
-    if (error instanceof AiError) return { connected: false as const, message: error.message };
-    throw error;
+    if (!(error instanceof AiError)) throw error;
+    await saveSettings({ aiTest: { ...tested, ok: false, seconds: null, error: error.message } });
+    return { connected: false as const, message: error.message, at: tested.at };
   }
 });
 
-// Settings → Job search (E14-4). Every field saves on its own; each returns
-// what the section shows, never a key.
+/**
+ * "Leave out these employers" in Settings → Job search (#236): the names as typed, one a line. Returns the list as
+ * kept: each name once, at most a hundred. It counts from the next search on, and for what Positions shows at once.
+ */
+export const saveExcludedEmployers = action(z.object({ text: z.string().max(20_000) }), async ({ text }) => {
+  const employers = employersFromText(text);
+  await saveSettings({ excludedEmployers: employers });
+  revalidatePath("/jobs");
+  return { employers };
+});
 
-const loadView = async () => jobSearchView(await loadJobSearchConfig());
+// The model scoring can have for itself (E37-6; public issue 170, from
+// AbineshDev01's pull request 171), in Settings → AI provider. It's one
+// purpose of the AI configuration (src/lib/ai/purpose-settings.ts): another
+// purpose gets the same four actions, each a line.
+
+const purposeProvider = z.object({ provider: z.enum(AiProvider).nullable(), baseUrl: z.string().trim().max(500), model: z.string().trim().max(200) });
+const purposeKey = z.object({
+  provider: z.enum(AiProvider),
+  change: z.discriminatedUnion("action", [z.object({ action: z.literal("set"), value: z.string().trim().min(1).max(1000) }), z.object({ action: z.literal("clear") })]),
+});
+
+/** Saves the scoring provider, or turns it off with null (which forgets its address, model and key). */
+export const saveScoringAiProvider = action(purposeProvider, async (input) => {
+  const saved = await saveProviderFor("scoring", input);
+  // Another provider, address or model for scoring: what the last score couldn't reach is no longer what's asked (E37-2).
+  await saveSettings({ scoringUnreachable: null });
+  return saved;
+});
+
+/** Saves the scoring provider's API key, encrypted for it only, or removes it. */
+export const saveScoringApiKey = action(purposeKey, (input) => saveKeyFor("scoring", input));
+
+/** The models the scoring provider's server offers. */
+export const listScoringAiModels = action(z.object({}), () => listModelsFor("scoring"));
+
+/** "Test connection" for the scoring provider; unlike the main one's, nothing is kept. */
+export const testScoringAiConnection = action(z.object({}), () => testConnectionFor("scoring", TEST_TIMEOUT_MS));
+
+// Settings → Job search (E14-4, E22-3). Every field saves on its own; each
+// returns what the section shows, never a key.
+
+const loadView = async () => {
+  const config = await loadJobSearchConfig();
+  return jobSearchView(config, await portalUpdates(config));
+};
+
+const portalId = sourceIdSchema;
+
+/** The portal's config, or an error for one this server doesn't offer. */
+async function offeredPortal(id: JobSource) {
+  const setup = portalSetup(await loadJobSearchConfig(), id);
+  if (!setup?.offered) throw new ActionError(`${sourceInfo(id).name} isn't offered on this server.`);
+  return setup;
+}
 
 /**
- * Picks the source to search, or Off. The Bundesagentur für Arbeit only with
- * its note accepted, now (`accepted`) or before, and only while the server
- * offers it (#223).
+ * Switches a portal on or off; any number can be on. One with a note (the
+ * Bundesagentur für Arbeit's, #223) only goes on with it accepted, now
+ * (`accepted`) or before.
  */
-export const saveJobSource = action(
-  z.object({ source: z.enum([...JOB_SOURCES, "OFF"]), accepted: z.literal(true).optional() }),
-  async ({ source, accepted }) => {
-    const accepting = source === "ARBEITSAGENTUR" && accepted === true;
-    if (source === "ARBEITSAGENTUR") {
-      const { arbeitsagentur } = await loadJobSearchConfig();
-      if (!arbeitsagentur.offered) throw new ActionError("The Bundesagentur für Arbeit isn't offered on this server.");
-      if (!accepting && !arbeitsagentur.acceptedAt) throw new ActionError("Tick “I understand” under the note about the Bundesagentur für Arbeit first.");
+export const setPortalOn = action(z.object({ portal: portalId, on: z.boolean(), accepted: z.literal(true).optional() }), async ({ portal, on, accepted }) => {
+  const setup = await offeredPortal(portal);
+  if (on && setup.config.consent && !setup.acceptedAt && !accepted) {
+    throw new ActionError("Tick “I understand” under the note first.");
+  }
+  await savePortals(({ portals, keys }) => {
+    const current = portals[portal] ?? { on: false, fields: {}, acceptedAt: null };
+    const acceptedAt = accepted ? new Date().toISOString() : current.acceptedAt;
+    return { portals: { ...portals, [portal]: { ...current, on, acceptedAt } }, keys };
+  });
+  return loadView();
+});
+
+/** Saves one of a portal's text, choice or list fields (the Adzuna app ID, the JSearch host, companies' boards), which aren't secrets. */
+export const savePortalField = action(
+  z.object({ portal: portalId, field: z.string().min(1).max(40), value: z.string().trim().max(5000) }),
+  async ({ portal, field, value: typed }) => {
+    const setup = await offeredPortal(portal);
+    const definition = setup.config.fields.find((entry) => entry.name === field);
+    if (!definition || (definition.type !== "text" && definition.type !== "choice" && definition.type !== "list")) throw new ActionError("That field can't be saved here.");
+    if (definition.type === "text" && typed.length > 500) throw new ActionError("That's longer than this field takes.");
+    if (definition.type === "choice" && !definition.options.some((option) => option.value === typed)) throw new ActionError("Choose one of the options.");
+    let value = typed;
+    if (definition.type === "list") {
+      // Kept one a line, as the search reads them; a line that's neither a name nor a link is said, not dropped.
+      const { entries, unread } = listEntries(typed, Number.MAX_SAFE_INTEGER);
+      if (unread.length > 0) throw new ActionError(`${unread.length === 1 ? `“${unread[0]}” isn't` : `${unread.length} lines aren't`} a name or a link Dossier can read.`);
+      if (entries.length > definition.max) throw new ActionError(`${definition.label} takes up to ${definition.max}.`);
+      value = entries.join("\n");
     }
-    await saveSettings({ jobSource: source, ...(accepting ? { arbeitsagenturAcceptedAt: new Date().toISOString() } : {}) });
+    await savePortals(({ portals, keys }) => {
+      const current = portals[portal] ?? { on: false, fields: {}, acceptedAt: null };
+      const fields = { ...current.fields };
+      if (value) fields[field] = value;
+      else delete fields[field];
+      return { portals: { ...portals, [portal]: { ...current, fields } }, keys };
+    });
     return loadView();
   },
 );
 
-/** Saves where the JSearch key is from, the Adzuna app ID or the France Travail client ID, none of which is a secret. */
+/** Saves the France Travail client ID, which isn't a secret. */
 export const saveJobSearchDetails = action(
   z.strictObject({
-    jsearchHost: z.enum(JSEARCH_HOSTS).optional(),
-    adzunaAppId: z.string().trim().max(200).optional(),
     franceTravailClientId: z.string().trim().max(200).optional(),
   }),
-  async ({ jsearchHost, adzunaAppId, franceTravailClientId }) => {
+  async ({ franceTravailClientId }) => {
     await saveSettings({
-      jsearchHost,
-      ...(adzunaAppId === undefined ? {} : { adzunaAppId: adzunaAppId || null }),
       ...(franceTravailClientId === undefined ? {} : { franceTravailClientId: franceTravailClientId || null }),
     });
     return loadView();
   },
 );
 
-/** Saves a source's key, encrypted for job sources only, or removes it. The key never comes back to the browser. */
+/** Saves France Travail's secret, encrypted for job sources only, or removes it. The key never comes back to the browser. */
 export const saveJobSourceKey = action(
   z.object({
-    source: z.enum(["JSEARCH", "ADZUNA", "FRANCETRAVAIL"]),
+    source: z.enum(["FRANCETRAVAIL"]),
     change: z.discriminatedUnion("action", [
       z.object({ action: z.literal("set"), value: z.string().trim().min(1).max(1000) }),
       z.object({ action: z.literal("clear") }),
     ]),
   }),
-  async ({ source, change }) => {
-    const field = source === "JSEARCH" ? "jsearchKeyEnc" : source === "ADZUNA" ? "adzunaKeyEnc" : "franceTravailSecretEnc";
+  async ({ change }) => {
     const current = await loadSettings();
-    await saveSettings({ [field]: applySecretChange(JOB_SOURCE_KEY, current[field], change) });
+    await saveSettings({ franceTravailSecretEnc: applySecretChange(JOB_SOURCE_KEY, current.franceTravailSecretEnc ?? null, change) });
     return loadView();
   },
 );
 
-/** "Test connection": the smallest request the chosen source takes, timed. */
-export const testJobSource = action(z.object({}), async () => {
+/** Saves a portal's key, encrypted for job sources only, or removes it. The key never comes back to the browser. */
+export const savePortalKey = action(
+  z.object({
+    portal: portalId,
+    field: z.string().min(1).max(40),
+    change: z.discriminatedUnion("action", [
+      z.object({ action: z.literal("set"), value: z.string().trim().min(1).max(1000) }),
+      z.object({ action: z.literal("clear") }),
+    ]),
+  }),
+  async ({ portal, field, change }) => {
+    const setup = await offeredPortal(portal);
+    if (setup.config.fields.find((entry) => entry.name === field)?.type !== "secret") throw new ActionError("That isn't a key.");
+    await savePortals(({ portals, keys }) => {
+      const own = { ...keys[portal] };
+      const stored = applySecretChange(JOB_SOURCE_KEY, own[field] ?? null, change);
+      if (stored) own[field] = stored;
+      else delete own[field];
+      return { portals: { ...portals, [portal]: portals[portal] ?? { on: false, fields: {}, acceptedAt: null } }, keys: { ...keys, [portal]: own } };
+    });
+    return loadView();
+  },
+);
+
+/**
+ * Add portal (E23-3): a config from a file's text or a link, shown before
+ * it's installed, or what's wrong with it in words.
+ */
+export const previewPortal = action(
+  z.union([z.object({ text: z.string().max(2 * MAX_CONFIG_BYTES) }), z.object({ url: z.string().trim().max(2000) })]),
+  async (input) => {
+    await loadInstalledPortals();
+    const read = "url" in input ? await fetchConfigText(input.url) : ({ ok: true, text: input.text } as const);
+    if (!read.ok) return { ok: false as const, problems: [read.problem] };
+    const result = previewConfig(read.text);
+    if (!result.ok) return { ok: false as const, problems: result.problems };
+    // A file or link with exactly what the catalog reviewed counts as reviewed (E23-2).
+    return { ok: true as const, preview: { ...result.preview, reviewed: await isReviewed(result.config) } };
+  },
+);
+
+/** Installs a config as it was previewed: a pinned copy, which nothing changes until an update is installed (E23-3). */
+export const installPortalConfig = action(
+  z.object({ text: z.string().max(2 * MAX_CONFIG_BYTES), origin: z.enum(["file", "link"]), originUrl: z.url({ protocol: /^https$/ }).max(2000).nullable() }),
+  async ({ text, origin, originUrl }, { toast }) => {
+    await loadInstalledPortals();
+    const result = previewConfig(text);
+    if (!result.ok) throw new ActionError(result.problems[0]);
+    await installPortal(result.config, { origin, originUrl: origin === "link" ? originUrl : null, reviewed: await isReviewed(result.config) });
+    toast(`${result.config.name} added. Switch it on to search it.`);
+    revalidatePath("/", "layout");
+    return loadView();
+  },
+);
+
+/** The catalog for Browse portals (E23-4), read again now (at most once a minute), each entry with where it stands here. */
+async function loadCatalogView() {
+  const installed = await loadInstalledPortals();
+  return catalogView(new Map(installed.map((portal) => [portal.config.id, portal.config.version])), new Set(BUILT_IN_PORTALS.map((config) => config.id)));
+}
+
+export const browsePortals = action(z.object({}), async () => {
+  await readCatalog({ force: true });
+  return loadCatalogView();
+});
+
+/** Adds a portal from the catalog, as reviewed (E23-4), after the same preview as Add portal. */
+export const installFromCatalog = action(z.object({ portal: portalId }), async ({ portal }, { toast }) => {
+  const entry = (await loadCatalog()).portals.find((candidate) => candidate.id === portal);
+  if (!entry) throw new ActionError("That portal isn't in the catalog any more.");
+  if (BUILT_IN_PORTALS.some((config) => config.id === portal)) throw new ActionError(`${entry.name} comes with Dossier already.`);
+  await installPortal(entry.config, { origin: "catalog", reviewed: true });
+  toast(`${entry.name} added. Switch it on to search it.`);
+  revalidatePath("/", "layout");
+  return { view: await loadView(), catalog: await loadCatalogView() };
+});
+
+/** Removes a portal the user added, with its switch and key. What it found stays in Positions. */
+export const removePortal = action(z.object({ portal: portalId }), async ({ portal }, { toast }) => {
+  const setup = portalSetup(await loadJobSearchConfig(), portal);
+  if (!setup?.installed) throw new ActionError("Only a portal you added can be removed.");
+  await removeInstalledPortal(portal);
+  await savePortals(({ portals, keys }) => ({
+    portals: Object.fromEntries(Object.entries(portals).filter(([id]) => id !== portal)),
+    keys: Object.fromEntries(Object.entries(keys).filter(([id]) => id !== portal)),
+  }));
+  toast(`${setup.config.name} removed. What it found stays in Positions.`);
+  revalidatePath("/", "layout");
+  return loadView();
+});
+
+/**
+ * Installs a portal's update from the catalog (E23-5), a built-in's too. A
+ * version that reaches a new host needs the user's approval of each.
+ */
+export const updatePortal = action(z.object({ portal: portalId, approvedHosts: z.array(z.string().max(253)).max(10) }), async ({ portal, approvedHosts }, { toast }) => {
+  const setup = portalSetup(await loadJobSearchConfig(), portal);
+  const entry = (await loadCatalog()).portals.find((candidate) => candidate.id === portal);
+  const update = setup && !setup.withdrawal ? updateFor(setup.config, entry) : null;
+  if (!setup || !entry || !update) throw new ActionError("There's no update for that portal right now.");
+  const unapproved = update.newHosts.filter((host) => !approvedHosts.includes(host));
+  if (unapproved.length > 0) throw new ActionError(`Approve ${unapproved.join(" and ")} first: the new version reaches ${unapproved.length === 1 ? "it" : "them"}.`);
+  await installPortal(entry.config, { origin: "catalog", reviewed: true });
+  toast(`${entry.name} updated to version ${entry.version}.`);
+  revalidatePath("/", "layout");
+  return loadView();
+});
+
+/** "Keep searching it": a portal the catalog withdrew goes on being searched, as the user decided (E23-5). */
+export const keepWithdrawnPortal = action(z.object({ portal: portalId }), async ({ portal }, { toast }) => {
+  const setup = portalSetup(await loadJobSearchConfig(), portal);
+  if (!setup?.withdrawal) throw new ActionError("That portal isn't withdrawn.");
+  const { portalWithdrawalsKept } = await loadSettings();
+  await saveSettings({ portalWithdrawalsKept: { ...portalWithdrawalsKept, [portal]: setup.withdrawal.withdrawnAt } });
+  toast(`${setup.config.name} is searched again.`);
+  return loadView();
+});
+
+/** "Test connection": the smallest request a portal takes, timed. */
+export const testPortal = action(z.object({ portal: portalId }), async ({ portal }) => {
   const config = await loadJobSearchConfig();
-  if (!config.source) return { connected: false as const, message: "Choose a source first." };
   const started = performance.now();
   try {
-    await testSource(config.source, credentialsFor(config, config.source), requestContext(config.source));
+    await testSource(portal, credentialsFor(config, portal), requestContext(portal));
     return { connected: true as const, seconds: Math.round((performance.now() - started) / 100) / 10 };
   } catch (error) {
     if (error instanceof JobSearchError) return { connected: false as const, message: error.message };
@@ -257,43 +486,40 @@ export const testJobSource = action(z.object({}), async () => {
 
 const loadScoringView = async () => scoringView(await loadScoringConfig());
 
-/** What scores postings: the AI model, or Jev. */
+/** Which scoring model scores postings (E25-2). */
 export const saveScorer = action(z.object({ scorer: z.enum(SCORERS) }), async ({ scorer }) => {
-  await saveSettings({ scorer });
+  // Another scoring model: what the last one couldn't reach is no longer what's asked (E37-2).
+  await saveSettings({ scorer, scoringUnreachable: null });
   return loadScoringView();
 });
 
-/** Saves the TypeSafe key, encrypted for it only, or removes it. */
-export const saveTypesafeKey = action(
+/** Saves a scoring model's key, encrypted for it only, or removes it (E25-2). */
+export const saveScoringKey = action(
   z.object({
+    scorer: z.enum(SCORERS),
     change: z.discriminatedUnion("action", [
       z.object({ action: z.literal("set"), value: z.string().trim().min(1).max(1000) }),
       z.object({ action: z.literal("clear") }),
     ]),
   }),
-  async ({ change }) => {
+  async ({ scorer, change }) => {
+    const key = SCORER_INFO[scorer].key;
+    const context = SCORER_KEY_CONTEXT[scorer];
+    if (!key || !context) throw new ActionError(`${SCORER_INFO[scorer].name} needs no key.`);
     const current = await loadSettings();
-    await saveSettings({ typesafeKeyEnc: applySecretChange(TYPESAFE_KEY, current.typesafeKeyEnc, change) });
+    await saveSettings({ [key.setting]: applySecretChange(context, current[key.setting], change) });
     return loadScoringView();
   },
 );
 
-/** "Test connection": one yes-or-no question to Jev about a sentence, timed. It costs a few dozen tokens. */
-export const testJev = action(z.object({}), async () => {
-  const jev = jevKey(await loadScoringConfig());
-  if (jev.problem !== null) return { connected: false as const, message: jev.problem };
-  const started = performance.now();
-  try {
-    const { model } = await askJev(
-      { state: "Dossier is checking that it can reach Jev.", questions: { check: { type: "noul", instructions: "Is this text about checking a connection?" } } },
-      { key: jev.key, timeoutMs: TEST_TIMEOUT_MS, retryDelaysMs: [] },
-    );
-    return { connected: true as const, model, seconds: Math.round((performance.now() - started) / 100) / 10 };
-  } catch (error) {
-    if (error instanceof AiError) return { connected: false as const, message: error.message };
-    throw error;
-  }
+/** The OpenRouter model that scores (E25-4); empty for the default. */
+export const saveOpenRouterScoringModel = action(z.object({ model: z.string().trim().max(200) }), async ({ model }) => {
+  await saveSettings({ openrouterScoringModel: model || null });
+  return loadScoringView();
 });
+
+/** "Test connection" for a scoring model: one short question, timed. It costs a few dozen tokens. */
+export const testScoringModel = action(z.object({ scorer: z.enum(SCORERS) }), async ({ scorer }) => testScorer(scorer, TEST_TIMEOUT_MS));
 
 /**
  * Saves the settings that are a plain choice or switch, each as it changes
@@ -304,29 +530,51 @@ export const updateSettings = action(
     creativity: z.enum(Creativity).optional(),
     strict: z.boolean().optional(),
     showDiff: z.boolean().optional(),
+    /** The dashboard's daily note by the AI (E28-6). */
+    dailyNoteAi: z.boolean().optional(),
     paper: z.enum(PaperSize).optional(),
     dateFormat: z.enum(DateFormat).optional(),
     defaultTone: z.enum(Tone).optional(),
     /** A language name, or null for the posting's language. */
     docLanguage: z.string().trim().min(1).max(60).nullable().optional(),
-    /** One of the built-in languages, or null for English. */
-    resumeLanguage: z
-      .string()
-      .refine((name) => DOCUMENT_LANGUAGES.some((language) => language.name === name), "Pick a language from the list.")
-      .nullable()
-      .optional(),
     fileNamePattern: z.string().max(200).optional(),
     includeRefs: z.boolean().optional(),
+    entrySkills: z.boolean().optional(),
     documentsToWrite: z.enum(DOCUMENTS_TO_WRITE).optional(),
     nightlyBackup: z.boolean().optional(),
     jobRetentionHours: z.number().refine(isJobRetention).optional(),
     updateCheck: z.boolean().optional(),
+    archiveAfterDays: z.number().refine(isArchiveDays).optional(),
   }),
   async (changes) => {
     await saveSettings(changes);
     return null;
   },
 );
+
+/** The prompts whose guidance can be changed, and the shared pieces (E39). */
+const guidanceKey = z.string().refine(isGuidanceKey, "That prompt isn't one Dossier has.");
+
+/**
+ * Settings → Prompts (E39-2): keeps the user's guidance for a prompt, or a
+ * shared piece of it, in place of Dossier's own. A text over the limit is
+ * refused, with why. Saving Dossier's own text, or none, goes back to it.
+ * Answers whether the prompt is changed now.
+ */
+export const saveGuidanceText = action(z.object({ key: guidanceKey, text: z.string().max(100_000) }), async ({ key, text }) => {
+  try {
+    return { changed: await saveGuidance(key as GuidanceKey, text) };
+  } catch (error) {
+    if (error instanceof GuidanceTooLong) throw new ActionError(error.message);
+    throw error;
+  }
+});
+
+/** "Restore default" on a prompt (E39-2): Dossier's own guidance again, as this version has it. */
+export const restoreGuidanceText = action(z.object({ key: guidanceKey }), async ({ key }) => {
+  await restoreGuidance(key as GuidanceKey);
+  return null;
+});
 
 /**
  * "Other language…" (SET-7): adds a language to the list and writes
@@ -370,8 +618,13 @@ export const deleteEverything = action(z.object({ confirm: z.literal("DELETE") }
     // Find jobs' postings and past searches (E14-9, E14-10).
     await tx.posting.deleteMany();
     await tx.postingSearch.deleteMany();
-    // Postings pasted for Claude chat (#221); the connector goes off with the settings.
+    // Postings pasted for Claude chat (#221); the connector goes off with the settings, and its personal tokens go (E38-5).
     await tx.claudePaste.deleteMany();
+    await tx.personalToken.deleteMany();
+    // The portals the user added (E23-3).
+    await tx.installedPortal.deleteMany();
+    // Notification channels, their secrets and their delivery log (E26).
+    await tx.notificationChannel.deleteMany();
     // What the job agent found (E16).
     await tx.agentCandidate.deleteMany();
     await tx.agentSearch.deleteMany();
@@ -394,13 +647,17 @@ export const deleteEverything = action(z.object({ confirm: z.literal("DELETE") }
     await tx.publication.deleteMany();
     await tx.reference.deleteMany();
     await tx.customSection.deleteMany();
+    // Every profile, with whatever is left of its own (E24-1).
+    await tx.profile.deleteMany();
     await tx.fact.deleteMany();
     await tx.profileField.deleteMany();
     await tx.theme.deleteMany({ where: { builtIn: false } });
     await tx.setting.deleteMany();
   });
-  // An empty profile and default settings need no rows; the built-in themes do.
+  // Default settings need no rows; the built-in themes and one empty profile do.
   await seedBuiltIns(prisma);
+  await firstProfileId();
+  await loadInstalledPortals();
   await Promise.all([deleteAllBackups(), deleteAllDownloads()]);
 
   revalidatePath("/", "layout");
@@ -423,12 +680,30 @@ export const setConnector = action(z.object({ on: z.boolean() }), async ({ on })
   return { on };
 });
 
-/** "Disconnect all apps": the connector stays on, but Claude and every other app have to connect again. */
+/** "Disconnect all apps": the connector stays on, but Claude and every other app have to connect again, and every personal token is revoked (E38-5). */
 export const disconnectApps = action(z.object({}), async (_input, { toast }) => {
   if (!(await loadSettings()).connectorEnabledAt) throw new ActionError("The MCP connector is off already.");
   await saveSettings({ connectorEnabledAt: new Date().toISOString() });
-  toast("Every app is disconnected. Connect again from an app to use Dossier there.");
+  await revokeAllPersonalTokens();
+  toast("Every app is disconnected, and every personal token revoked. Connect again from an app to use Dossier there.");
   return null;
+});
+
+/** A personal token for a script or another app (E38-6): shown once, in what this returns, and kept as a hash. */
+export const makePersonalToken = action(
+  z.object({ name: z.string().max(500), readOnly: z.boolean(), expiry: z.union([z.literal(30), z.literal(90), z.literal(365), z.null()]) }),
+  async (input) => {
+    if (!(await loadSettings()).connectorEnabledAt) throw new ActionError("Turn the MCP connector on first.");
+    const { token, view } = await createPersonalToken(input);
+    return { token, view, tokens: await listPersonalTokens() };
+  },
+);
+
+/** Revokes a personal token: whatever used it can't connect any more. */
+export const revokeToken = action(z.object({ id: z.string().max(100) }), async ({ id }, { toast }) => {
+  await revokePersonalToken(id);
+  toast("Token revoked. Whatever used it can't connect with it any more.");
+  return { tokens: await listPersonalTokens() };
 });
 
 const MAX_REDIRECTS = 10;

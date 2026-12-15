@@ -1,19 +1,33 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/env", () => ({ env: { DOSSIER_SECRET: "s".repeat(40), DOSSIER_PASSWORD: "argon2id:m=19456,t=2,p=1:c2FsdA:aGFzaA" } }));
-const settings = vi.hoisted(() => ({ resumeSections: { order: [] as string[], off: [] as string[] }, connectorEnabledAt: "2026-10-23T09:00:00.000Z" as string | null }));
+const settings = vi.hoisted(() => ({
+  resumeSections: { order: [] as string[], off: [] as string[] },
+  connectorEnabledAt: "2026-10-23T09:00:00.000Z" as string | null,
+  // What get_profile hands over as howToWrite (E39-5): the default tone, and no guidance changed.
+  defaultTone: "WARM" as const,
+  guidance: {},
+}));
 vi.mock("@/lib/settings-data", () => ({ loadSettings: async () => settings }));
-const db = vi.hoisted(() => ({ postingSearch: { findUnique: vi.fn() }, postingScore: { upsert: vi.fn() } }));
+vi.mock("@/lib/profiles", () => ({
+  loadProfileSettings: async () => settings,
+  listProfiles: async () => [{ id: "first", name: "My profile" }],
+  profileNamed: async () => ({ id: "first", name: "My profile" }),
+  levelsProblem: async () => null,
+  loadProfileLevels: async () => ({ from: "mid", to: "senior" }),
+  loadProfileWorkplace: async () => ({ workplace: (await import("@/lib/profile-workplace")).DEFAULT_WORKPLACE, seen: true }),
+}));
+const db = vi.hoisted(() => ({ postingSearch: { findUnique: vi.fn() }, postingFind: { findMany: vi.fn() }, postingScore: { upsert: vi.fn() } }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/ai/config", () => ({ isAiUsable: async () => false }));
 vi.mock("@/lib/profile-data", async () => {
   const { demoProfile } = await import("@/lib/demo-profile");
   return { loadProfile: async () => demoProfile() };
 });
-const searches = vi.hoisted(() => ({ ran: [] as unknown[] }));
+const searches = vi.hoisted(() => ({ ran: [] as unknown[], portals: [] as { id: string; status: string; found: number; next: null; message: null; employers?: number }[] }));
 vi.mock("@/lib/posting-searches", () => ({
   runSearch: async (query: unknown) => (searches.ran.push(query), { ok: true, id: "s1" }),
-  loadSearch: async () => ({ id: "s1", postings: [], next: null }),
+  loadSearch: async () => ({ id: "s1", postings: [], next: null, portals: searches.portals }),
   showMoreFor: async () => ({ ok: true, postings: [], next: null }),
 }));
 
@@ -95,12 +109,16 @@ describe("the Claude connector at /api/mcp (#221)", () => {
       "get_application",
       "get_posting",
       "get_profile",
+      "list_agent_candidates",
       "list_applications",
+      "mark_postings",
       "more_jobs",
       "save_application",
       "save_job_scores",
       "search_jobs",
       "set_application_status",
+      "track_application",
+      "update_application",
     ]);
   });
 
@@ -108,7 +126,11 @@ describe("the Claude connector at /api/mcp (#221)", () => {
     const { isError, text } = await tool("get_profile", {});
     expect(isError).toBe(false);
     const profile = JSON.parse(text) as Record<string, unknown>;
-    expect(profile).toMatchObject({ name: demoProfile().basics.name, link: "https://dossier.example/profile" });
+    expect(profile).toMatchObject({ profile: "My profile", name: demoProfile().basics.name, link: "https://dossier.example/profile?profile=first" });
+    // With one profile, none are listed.
+    expect(profile).not.toHaveProperty("profiles");
+    // How the user wants the two documents written comes with it (E39-5).
+    expect(profile.howToWrite).toMatchObject({ resume: expect.stringContaining("The summary"), coverLetter: expect.stringContaining("paragraphs"), tone: expect.stringMatching(/^Warm\. /) });
     expect(text).not.toContain(demoProfile().basics.email);
     expect(text).not.toContain(demoProfile().basics.phone || "no phone");
   });
@@ -131,25 +153,58 @@ describe("the Claude connector at /api/mcp (#221)", () => {
     expect((await tool("search_jobs", { keywords: "data analyst", experience: "principal" })).isError).toBe(true);
   });
 
+  it("says how many postings the user's employer list left out of a search, and nothing when it left none (#236)", async () => {
+    searches.portals = [
+      { id: "JSEARCH", status: "done", found: 4, next: null, message: null, employers: 2 },
+      { id: "ADZUNA", status: "done", found: 1, next: null, message: null, employers: 1 },
+      { id: "FREEHIRE", status: "done", found: 3, next: null, message: null },
+    ];
+    expect(JSON.parse((await tool("search_jobs", { keywords: "data analyst" })).text)).toMatchObject({ left_out_by_employer_list: 3 });
+    searches.portals = [{ id: "JSEARCH", status: "done", found: 4, next: null, message: null }];
+    expect(JSON.parse((await tool("search_jobs", { keywords: "data analyst" })).text)).not.toHaveProperty("left_out_by_employer_list");
+    searches.portals = [];
+  });
+
+  it("searches for what pays at least an amount a year, in the country's currency (E37-4)", async () => {
+    const { isError, text } = await tool("search_jobs", { keywords: "data analyst", pay_min: 60000 });
+    expect(isError).toBe(false);
+    expect(searches.ran.at(-1)).toMatchObject({ keywords: "data analyst", payMin: 60000 });
+    // Without a salary, or in another currency: kept, as a search starts.
+    expect(searches.ran.at(-1)).not.toHaveProperty("payNeedsSalary");
+    expect(searches.ran.at(-1)).not.toHaveProperty("payNeedsCurrency");
+    expect(JSON.parse(text).searched).toContain("from EUR 60,000 a year");
+    expect((await tool("search_jobs", { keywords: "data analyst", pay_min: -1 })).isError).toBe(true);
+  });
+
   it("asks Claude to write the application itself when Dossier has no AI model", async () => {
     const { isError, text } = await tool("draft_application", { posting_text: "Product designer at Acme" });
     expect(isError).toBe(true);
     expect(text).toContain("save_application");
   });
 
-  it("saves the fit scores Claude gives postings, so Find jobs shows them", async () => {
+  it("saves Claude's answers about postings as scores that count requirements, so Positions ranks them (#159)", async () => {
     const posting = { source: "JSEARCH", externalId: "j1", title: "Product Designer", company: "Acme", place: "Berlin", remote: null, salary: "", postedAt: null, url: "", via: "", description: "Figma", complete: true };
-    db.postingSearch.findUnique.mockResolvedValue({ postings: [posting] });
-    const { text } = await tool("save_job_scores", {
-      search_id: "s1",
-      scores: [
-        { number: 1, score: 78, reasons: ["Figma in the Acme role"] },
-        { number: 9, score: 10, reasons: ["?"] },
+    // What the search found is in the library (E22-5).
+    db.postingSearch.findUnique.mockResolvedValue({ id: "s1" });
+    db.postingFind.findMany.mockResolvedValue([{ posting: { ...posting, id: "row-1" } }]);
+    const answers = {
+      requirements: [
+        { text: "3+ years with Figma", must_have: true, covered: true, evidence: "Designer at Acme", skill: "Figma" },
+        { text: "Experience with design tokens", must_have: false, covered: false },
       ],
-    });
-    expect(JSON.parse(text)).toMatchObject({ saved: [{ number: 1, score: 78 }], not_found: [9] });
-    expect(db.postingScore.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ create: expect.objectContaining({ externalId: "j1", score: 78, reasons: ["Figma in the Acme role"], redFlags: [], scoredWith: "claude-chat" }) }),
-    );
+      work: { level: 3, reason: "You've designed products before." },
+      extra: { level: 1, reason: "" },
+      education: { level: 2, reason: "" },
+      seniority: { fit: "fits", reason: "" },
+      location: { fit: "fits", reason: "" },
+    };
+    const { text } = await tool("save_job_scores", { search_id: "s1", scores: [{ number: 1, ...answers }, { number: 9, ...answers }] });
+    expect(JSON.parse(text)).toMatchObject({ saved: [{ number: 1, covered: "1 of 2", fit: "Good fit" }], not_found: [9] });
+    const { create } = db.postingScore.upsert.mock.calls.at(-1)![0];
+    expect(create).toMatchObject({ externalId: "j1", scoredWith: "claude-chat" });
+    expect(create.breakdown.requirements).toEqual([
+      { text: "3+ years with Figma", mustHave: true, covered: true, evidence: "Designer at Acme", skill: "Figma" },
+      { text: "Experience with design tokens", mustHave: false, covered: false, evidence: null, skill: null },
+    ]);
   });
 });

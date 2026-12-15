@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 
 import { PageHeader } from "@/components/page-header";
-import { ScoreBadge } from "@/components/score-badge";
+import { FitEstimateBadge } from "@/components/fit-estimate";
 import { toast, toastResult } from "@/components/toast";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -377,7 +377,7 @@ function RadarRoleCard({
       <div className="flex flex-col gap-1.5 min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           {scoreState.score !== null ? (
-            <ScoreBadge score={scoreState.score} size="sm" />
+            <FitEstimateBadge score={scoreState.score} />
           ) : job.relevance > 0 ? (
             <span
               className="rounded-full bg-input border border-line px-2 py-0.5 text-xs font-mono text-muted"

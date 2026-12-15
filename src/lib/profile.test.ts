@@ -7,13 +7,17 @@ import {
   BASICS_FIELDS,
   basicsFromFields,
   byStartDateDesc,
+  experienceMonths,
   inEntryOrder,
   fieldsFromBasics,
+  linkLabel,
+  linksFrom,
   filledBasics,
   formatDateRange,
   formatMonthYear,
   LANGUAGE_LEVELS,
   languageLevelLabel,
+  nextMissing,
   profileStrength,
   type DateSpan,
 } from "./profile";
@@ -110,7 +114,7 @@ describe("basics", () => {
   };
 
   it("counts filled required fields, ignoring whitespace", () => {
-    expect(BASICS_FIELDS).toHaveLength(11);
+    expect(BASICS_FIELDS).toHaveLength(9);
     expect(filledBasics(empty)).toBe(0);
     expect(filledBasics({ ...empty, name: "Jane", email: "jane.doe@example.com", city: "  " })).toBe(2);
   });
@@ -159,12 +163,76 @@ describe("profile strength", () => {
   });
 });
 
+describe("nextMissing (E33-1)", () => {
+  const basics = { ...(Object.fromEntries(BASICS_FIELDS.map((field) => [field, ""])) as Record<(typeof BASICS_FIELDS)[number], string>), showAge: false, links: [] };
+  const full = { ...basics, name: "L", headline: "h", email: "e", city: "c", country: "n", summary: "s" };
+  const role = (bullets: string, volunteering = false) => ({ bullets, volunteering }) as never;
+  const profile = (over: object) => ({ basics: full, experience: [role("Led it")], education: [{} as never], skills: [{} as never], ...over });
+
+  it("names the next thing to add, in the order the meter weighs them", () => {
+    expect(nextMissing(profile({ basics }))).toBe("Add your name in Basics.");
+    expect(nextMissing(profile({ basics: { ...full, email: " " } }))).toBe("Add your email address in Basics.");
+    expect(nextMissing(profile({ basics: { ...full, country: "" } }))).toBe("Add where you live in Basics.");
+    expect(nextMissing(profile({ basics: { ...full, headline: "" } }))).toBe("Add a headline.");
+    expect(nextMissing(profile({ basics: { ...full, summary: "" } }))).toBe("Write a summary.");
+    expect(nextMissing(profile({ experience: [role("", true)] }))).toBe("Add a role: experience matters most.");
+    expect(nextMissing(profile({ experience: [role("Led it"), role("")] }))).toBe("One role has no lines yet.");
+    expect(nextMissing(profile({ experience: [role(""), role(" ")] }))).toBe("2 roles have no lines yet.");
+    expect(nextMissing(profile({ education: [] }))).toBe("Add your education.");
+    expect(nextMissing(profile({ skills: [] }))).toBe("Add your skills.");
+    expect(nextMissing(profile({}))).toBeNull();
+  });
+});
+
+describe("links (E36-1)", () => {
+  it("names a link after its site, or calls it a website", () => {
+    expect(linkLabel("linkedin.com/in/janedoe-example")).toBe("LinkedIn");
+    expect(linkLabel("https://www.GitHub.com/janedoe-example")).toBe("GitHub");
+    expect(linkLabel("nl.linkedin.com/in/janedoe-example")).toBe("LinkedIn");
+    expect(linkLabel("scholar.google.com/citations?user=x")).toBe("Google Scholar");
+    expect(linkLabel("example.com")).toBe("Website");
+    // The end of the host decides, not any part of the address.
+    expect(linkLabel("notgithub.com/github.com")).toBe("Website");
+    expect(linkLabel("")).toBe("Website");
+  });
+
+  it("reads the stored list: trimmed, named, without empty addresses, eight at most", () => {
+    expect(linksFrom(JSON.stringify([{ label: " Code ", url: " github.com/janedoe-example " }, { label: "", url: "example.com" }, { label: "Empty", url: " " }]))).toEqual([
+      { label: "Code", url: "github.com/janedoe-example" },
+      { label: "Website", url: "example.com" },
+    ]);
+    expect(linksFrom(Array.from({ length: 12 }, (_, index) => ({ label: "Site", url: `example.com/${index}` })))).toHaveLength(8);
+    expect(linksFrom("not json")).toEqual([]);
+    expect(linksFrom([null, 3, { url: 4 }])).toEqual([]);
+    expect(linksFrom(undefined)).toEqual([]);
+  });
+
+  it("takes Website and LinkedIn from before 1.16 as the first two links, unless there's a list", () => {
+    const before = { website: "example.com", linkedin: " linkedin.com/in/janedoe-example " };
+    expect(linksFrom(undefined, before)).toEqual([
+      { label: "Website", url: "example.com" },
+      { label: "LinkedIn", url: "linkedin.com/in/janedoe-example" },
+    ]);
+    expect(linksFrom(undefined, { website: "", linkedin: "linkedin.com/in/janedoe-example" })).toEqual([{ label: "LinkedIn", url: "linkedin.com/in/janedoe-example" }]);
+    // Once the list is stored, it's the whole truth, even when it's empty.
+    expect(linksFrom("[]", before)).toEqual([]);
+  });
+
+  it("stores the list as one row, and clears the two rows it replaces", () => {
+    const basics = { ...(Object.fromEntries(BASICS_FIELDS.map((field) => [field, ""])) as Record<(typeof BASICS_FIELDS)[number], string>), showAge: false, links: [{ label: "Code", url: "github.com/janedoe-example" }] };
+    expect(fieldsFromBasics(basics)).toMatchObject({ links: '[{"label":"Code","url":"github.com/janedoe-example"}]', website: null, linkedin: null });
+    expect(fieldsFromBasics({ ...basics, links: [] }).links).toBeNull();
+    expect(basicsFromFields([{ key: "links", value: fieldsFromBasics(basics).links! }, { key: "website", value: "old.example.com" }]).links).toEqual(basics.links);
+  });
+});
+
 describe("stored basics", () => {
   const basics = {
     ...(Object.fromEntries(BASICS_FIELDS.map((field) => [field, ""])) as Record<(typeof BASICS_FIELDS)[number], string>),
     name: "Jane Doe",
     dob: "1992-04-18",
     showAge: true,
+    links: [],
   };
 
   it("stores filled-in fields as text and marks empty ones for removal", () => {
@@ -190,3 +258,29 @@ describe("inEntryOrder (E4-9)", () => {
   });
 });
 
+
+describe("years of experience (#294, E24-5)", () => {
+  const today = new Date(2026, 10, 15);
+  const role = (startYear: number, endYear: number | null, volunteering = false) => ({
+    id: `r${startYear}`, role: "Designer", company: "", location: "", descriptor: "", volunteering, bullets: "", skillIds: [],
+    startYear, startMonth: 1, endYear, endMonth: endYear === null ? null : 12, current: endYear === null,
+  });
+  const entry = (startYear: number, endYear: number) => ({
+    id: `i${startYear}`, title: "Freelance", subtitle: "", details: "", link: "", onResumes: false, startYear, startMonth: 1, endYear, endMonth: 12, current: false,
+  });
+  const section = (countsAs: "WORK_EXPERIENCE" | "EDUCATION" | "EXTRA_ACTIVITIES", format: "ENTRIES" | "LINES" = "ENTRIES") => ({
+    id: "s1", title: "Freelance work", format, countsAs, items: [entry(2018, 2019)],
+  });
+
+  it("counts paid roles, never volunteering", () => {
+    expect(experienceMonths({ experience: [role(2020, 2021), role(2015, 2016, true)] }, today)).toBe(24);
+  });
+
+  it("counts an entries section that counts as Work experience like a paid role, hidden entries too, and overlaps once", () => {
+    const experience = [role(2019, 2019)];
+    expect(experienceMonths({ experience, customSections: [section("WORK_EXPERIENCE")] }, today)).toBe(24);
+    expect(experienceMonths({ experience, customSections: [section("EXTRA_ACTIVITIES")] }, today)).toBe(12);
+    expect(experienceMonths({ experience, customSections: [section("EDUCATION")] }, today)).toBe(12);
+    expect(experienceMonths({ experience, customSections: [section("WORK_EXPERIENCE", "LINES")] }, today)).toBe(12);
+  });
+});

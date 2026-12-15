@@ -1,10 +1,12 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PostingSource } from "@/generated/prisma/enums";
-import { JOB_SOURCES, type FoundPosting } from "@/lib/job-search/search";
-import { createTestClient, resetDatabase } from "@/test/db";
+import { DEFAULT_FILTERS, postingKey, type FoundPosting } from "@/lib/job-search/search";
+import { createTestClient, resetDatabase, TEST_PROFILE_ID } from "@/test/db";
 
-import { countPostings, dismissPosting, foundFromPosting, listPostings, postingStates, savePosting, storePosting, unmarkPosting } from "./postings";
+import { countLibrary, listLibrary } from "./library";
+import { dismissPosting, foundFromPosting, postingStates, savePosting, setDismissReason, storePosting, unmarkPosting } from "./postings";
+
+const listPostings = async (show: "saved" | "dismissed") => (await listLibrary({ ...DEFAULT_FILTERS, show })).postings;
 
 const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
 vi.mock("@/lib/prisma", async () => {
@@ -34,14 +36,33 @@ beforeEach(() => resetDatabase(prisma()));
 afterAll(() => prisma().$disconnect());
 
 describe("postings", () => {
-  it("lists the same sources as the schema's enum", () => {
-    expect([...JOB_SOURCES].sort()).toEqual(Object.values(PostingSource).sort());
+  it("keeps a posting from a source that's no longer listed, under its own id (#269)", async () => {
+    await savePosting({ ...found, source: "GONE_BOARD", externalId: "old-1" });
+    const [shown] = await listPostings("saved");
+    expect(shown).toMatchObject({ source: "GONE_BOARD", externalId: "old-1", title: "UX Researcher", state: { saved: true } });
   });
 
   it("saves a posting with everything the screen needs, and reads it back in the same shape", async () => {
     const saved = await savePosting(found);
     expect(saved).toMatchObject({ source: "JSEARCH", externalId: "job-1", title: "UX Researcher", savedAt: expect.any(Date), dismissedAt: null });
     expect(foundFromPosting(saved)).toEqual(found);
+  });
+
+  it("keeps a salary as numbers, a year, next to its text, and gives them back (E37-3)", async () => {
+    const pay = { min: 48000, max: 66000, currency: "EUR", period: "month" as const };
+    const given = await savePosting({ ...found, salary: "EUR 4,000–5,500 a month", pay });
+    expect(given).toMatchObject({ salary: "EUR 4,000–5,500 a month", salaryMin: 48000, salaryMax: 66000, salaryCurrency: "EUR", salaryPeriod: "month" });
+    expect(foundFromPosting(given).pay).toEqual(pay);
+
+    // Text only: read for its amounts when there's no doubt, else kept as text.
+    const read = await savePosting({ ...found, externalId: "job-2", salary: "£55k - £65k per annum" });
+    expect(read).toMatchObject({ salaryMin: 55000, salaryMax: 65000, salaryCurrency: "GBP", salaryPeriod: "year" });
+    expect(foundFromPosting(read).pay).toEqual({ min: 55000, max: 65000, currency: "GBP", period: "year" });
+    const unclear = await savePosting({ ...found, externalId: "job-3", salary: "60,000 plus bonus" });
+    expect(unclear).toMatchObject({ salary: "60,000 plus bonus", salaryMin: null, salaryMax: null, salaryCurrency: "", salaryPeriod: "" });
+    expect(foundFromPosting(unclear)).not.toHaveProperty("pay");
+    // And none at all.
+    expect(await savePosting({ ...found, externalId: "job-4" })).toMatchObject({ salaryMin: null, salaryMax: null, salaryPeriod: "" });
   });
 
   it("keeps the saved date and a whole description when the posting comes again", async () => {
@@ -62,14 +83,40 @@ describe("postings", () => {
     expect(await prisma().posting.findFirstOrThrow()).toMatchObject({ savedAt: expect.any(Date), dismissedAt: null });
   });
 
-  it("removes a posting left with no reason to be kept, but not one with an application", async () => {
+  it("keeps a dismissal's reason, lets it be changed, and clears it when the posting comes back (E38-4)", async () => {
+    expect(await setDismissReason(ref, "Not dismissed yet")).toBe(false);
+    await dismissPosting(found, "  agency   role\n");
+    expect(await prisma().posting.findFirstOrThrow()).toMatchObject({ dismissReason: "agency role" });
+    expect((await postingStates([found])).get(postingKey(found))).toMatchObject({ dismissed: true, dismissReason: "agency role" });
+
+    expect(await setDismissReason(ref, "x".repeat(300))).toBe(true);
+    expect((await prisma().posting.findFirstOrThrow()).dismissReason).toHaveLength(200);
+    await setDismissReason(ref, "");
+    expect((await prisma().posting.findFirstOrThrow()).dismissReason).toBe("");
+
+    // Undo clears it, and so does saving it.
+    await setDismissReason(ref, "too junior");
+    await unmarkPosting(ref, "dismissed");
+    expect(await prisma().posting.findFirstOrThrow()).toMatchObject({ dismissedAt: null, dismissReason: "" });
+    await dismissPosting(found, "too junior");
+    await savePosting(found);
+    expect(await prisma().posting.findFirstOrThrow()).toMatchObject({ dismissedAt: null, dismissReason: "" });
+    // A dismissal without a reason has none, and doesn't keep an earlier one.
+    await prisma().posting.updateMany({ data: { dismissReason: "left over" } });
+    await dismissPosting(found);
+    expect((await prisma().posting.findFirstOrThrow()).dismissReason).toBe("");
+  });
+
+  it("keeps a posting in the library when it's no longer saved or dismissed (E22-5), and trims a dismissed one", async () => {
     await savePosting(found);
     await unmarkPosting(ref, "saved");
-    expect(await prisma().posting.count()).toBe(0);
+    expect(await prisma().posting.findFirstOrThrow()).toMatchObject({ savedAt: null, dismissedAt: null, seenAt: expect.any(Date) });
 
     expect(await dismissPosting(found)).toEqual({ wasSaved: false });
+    // Only what's needed to know it again: its text can be fetched again on Undo.
+    expect(await prisma().posting.findFirstOrThrow()).toMatchObject({ description: "", complete: false, title: "UX Researcher" });
     await unmarkPosting(ref, "dismissed");
-    expect(await prisma().posting.count()).toBe(0);
+    expect(await prisma().posting.findFirstOrThrow()).toMatchObject({ dismissedAt: null });
 
     const application = await prisma().application.create({ data: { title: "UX Researcher · Northwind" } });
     await prisma().posting.update({ where: { id: (await savePosting(found)).id }, data: { applicationId: application.id } });
@@ -104,7 +151,7 @@ describe("the Saved and Dismissed views (E14-7)", () => {
     ]);
     expect(saved[0].state).toMatchObject({ postingId: expect.any(String), saved: true, dismissed: false });
     expect((await listPostings("dismissed")).map((posting) => posting.title)).toEqual(["Not for me"]);
-    expect(await countPostings()).toEqual({ saved: 2, dismissed: 1 });
+    expect(await countLibrary()).toMatchObject({ saved: 2, dismissed: 1 });
   });
 });
 
@@ -118,9 +165,9 @@ describe("postingStates", () => {
     await prisma().posting.update({ where: { source_externalId: ref }, data: { applicationId: application.id } });
 
     const states = await postingStates([found, other, third]);
-    expect(states.get("JSEARCH:job-1")).toEqual({ postingId: expect.any(String), saved: true, dismissed: false, applicationId: application.id, score: null });
-    expect(states.get("JSEARCH:job-2")).toEqual({ postingId: expect.any(String), saved: false, dismissed: true, applicationId: null, score: null });
-    expect(states.get("JSEARCH:job-3")).toEqual({ postingId: null, saved: false, dismissed: false, applicationId: null, score: null });
+    expect(states.get("JSEARCH:job-1")).toEqual({ postingId: expect.any(String), new: false, saved: true, dismissed: false, dismissReason: "", applicationId: application.id, score: null, scores: [], foundOn: [{ portal: "JSEARCH", url: expect.any(String) }], archived: false, stillListedAt: null, agentSearches: [], agent: null });
+    expect(states.get("JSEARCH:job-2")).toEqual({ postingId: expect.any(String), new: false, saved: false, dismissed: true, dismissReason: "", applicationId: null, score: null, scores: [], foundOn: [{ portal: "JSEARCH", url: expect.any(String) }], archived: false, stillListedAt: null, agentSearches: [], agent: null });
+    expect(states.get("JSEARCH:job-3")).toEqual({ postingId: null, new: false, saved: false, dismissed: false, dismissReason: "", applicationId: null, score: null, scores: [], foundOn: [{ portal: "JSEARCH", url: expect.any(String) }], archived: false, stillListedAt: null, agentSearches: [], agent: null });
   });
 
   it("counts applications made from the same link before Find jobs, ignoring tracking", async () => {
@@ -133,13 +180,27 @@ describe("postingStates", () => {
   });
 
   it("has each result's score, scored or not (#208)", async () => {
-    await prisma().postingScore.create({ data: { source: "JSEARCH", externalId: "job-1", score: 82, reasons: ["Research"], redFlags: [], scoredWith: "score-posting@1" } });
+    await prisma().postingScore.create({ data: { source: "JSEARCH", externalId: "job-1", profileId: TEST_PROFILE_ID, score: 82, reasons: ["Research"], redFlags: [], scoredWith: "score-posting@1" } });
     const states = await postingStates([found, { ...found, externalId: "job-2" }]);
-    expect(states.get("JSEARCH:job-1")?.score).toEqual({ score: 82, reasons: ["Research"], redFlags: [] });
+    expect(states.get("JSEARCH:job-1")?.score).toEqual({ profileId: TEST_PROFILE_ID, profileName: "", score: 82, reasons: ["Research"], redFlags: [], breakdown: null, older: true });
     expect(states.get("JSEARCH:job-2")?.score).toBeNull();
   });
 
   it("asks nothing for no results", async () => {
     expect(await postingStates([])).toEqual(new Map());
+  });
+
+  it("reads the states of more postings than SQLite takes in one query (public 174)", async () => {
+    const many = Array.from({ length: 1500 }, (_, index) => ({ ...found, externalId: `job-${index + 1}`, url: `https://jobs.example/${index + 1}` }));
+    const last = many.at(-1)!;
+    await savePosting(found);
+    await dismissPosting(last);
+    await prisma().postingScore.create({ data: { source: last.source, externalId: last.externalId, profileId: TEST_PROFILE_ID, score: 70, reasons: [], redFlags: [], scoredWith: "score-posting@1" } });
+    await prisma().agentCandidate.create({ data: { source: last.source, externalId: last.externalId, title: last.title, company: last.company, url: last.url, score: 70, status: "SCORED", dedupeKey: "last" } });
+
+    const states = await postingStates(many);
+    expect(states.size).toBe(1500);
+    expect(states.get("JSEARCH:job-1")).toMatchObject({ saved: true });
+    expect(states.get(`JSEARCH:${last.externalId}`)).toMatchObject({ dismissed: true, score: { score: 70 }, agent: { status: "SCORED" } });
   });
 });

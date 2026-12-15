@@ -8,9 +8,11 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Toggle } from "@/components/ui/toggle";
+import type { PersonalTokenView } from "@/lib/connector/token-options";
 import { copyText } from "@/lib/copy-text";
 
 import { addConnectorRedirect, disconnectApps, dismissRefusedRedirects, removeConnectorRedirect, setConnector } from "./actions";
+import { PersonalTokens } from "./personal-tokens";
 import { SettingsSectionIntro } from "./settings-screen";
 
 const LINK = "font-medium text-ink underline underline-offset-2";
@@ -19,7 +21,8 @@ const LINK = "font-medium text-ink underline underline-offset-2";
  * Settings → MCP connector (#221, #281): Dossier as a connector for Claude
  * and other MCP apps, off until it's turned on here. Then it shows the
  * address to add in an app, Claude's steps, the other apps allowed to sign
- * in, and Disconnect all apps, which signs every one of them out.
+ * in, personal tokens for scripts (E38-6), and Disconnect all apps, which
+ * signs every one of them out and revokes the tokens.
  */
 export function ConnectorSection({
   initial,
@@ -27,7 +30,7 @@ export function ConnectorSection({
   inDesktopApp = false,
 }: {
   /** `refused`: callback addresses apps last tried to connect with that aren't added (missing in tests before it). */
-  initial: { on: boolean; redirects: string[]; refused?: string[] };
+  initial: { on: boolean; redirects: string[]; refused?: string[]; tokens?: PersonalTokenView[] };
   address: string;
   /** On this computer, in the desktop app: an app's approval page opens in the browser, which the app signs in (#365). */
   inDesktopApp?: boolean;
@@ -37,6 +40,8 @@ export function ConnectorSection({
   const [redirects, setRedirects] = useState(initial.redirects);
   const [refused, setRefused] = useState(initial.refused ?? []);
   const [draft, setDraft] = useState("");
+  // Disconnect all apps revokes every personal token: the list starts again empty.
+  const [disconnects, setDisconnects] = useState(0);
   const local = /^http:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(address);
   const publicHttps = address.startsWith("https://");
 
@@ -67,6 +72,11 @@ export function ConnectorSection({
 
   const forgetRefused = async () => {
     if (toastResult(await track(dismissRefusedRedirects({}))).ok) setRefused([]);
+  };
+
+  const disconnect = async () => {
+    const result = toastResult(await track(disconnectApps({})));
+    if (result.ok) setDisconnects((count) => count + 1);
   };
 
   const removeRedirect = async (uri: string) => {
@@ -205,6 +215,8 @@ export function ConnectorSection({
             </div>
           </Card>
 
+          <PersonalTokens key={disconnects} initial={disconnects > 0 ? [] : (initial.tokens ?? [])} />
+
           <Card className="flex flex-col gap-3 text-sm text-pretty">
             <p>
               What an app reads through the connector goes to whoever runs it. For Claude, that&apos;s Anthropic, with your Claude account, as anything in a chat:
@@ -220,10 +232,12 @@ export function ConnectorSection({
               connector.
             </p>
             <div>
-              <Button variant="secondary" onClick={() => void track(disconnectApps({})).then(toastResult)}>
+              <Button variant="secondary" onClick={() => void disconnect()}>
                 Disconnect all apps
               </Button>
-              <p className="mt-2 text-meta text-muted">Signs Claude and every other app out. Changing your password or DOSSIER_SECRET does too.</p>
+              <p className="mt-2 text-meta text-muted">
+                Signs Claude and every other app out, and revokes every personal token. Changing your password or DOSSIER_SECRET does too.
+              </p>
             </div>
           </Card>
         </>

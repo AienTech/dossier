@@ -1,2 +1,2 @@
 -- AlterTable
-ALTER TABLE "Application" ADD COLUMN "rejectionAnalysis" JSON;
+ALTER TABLE "Application" ADD COLUMN "rejectionAnalysis" JSONB;

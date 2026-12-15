@@ -6,10 +6,11 @@ import { loadApplicationRows } from "@/lib/applications-data";
 import { DEFAULT_SORT } from "@/lib/applications-list";
 import { loadDashboard } from "@/lib/dashboard-data";
 import { postingStates } from "@/lib/postings";
-import { createTestClient, resetDatabase } from "@/test/db";
+import { createTestClient, resetDatabase, TEST_PROFILE_ID } from "@/test/db";
 
 import { seedBuiltIns } from "../../../prisma/seed/built-ins";
 import { MockProvider } from "../ai/providers/mock";
+import { demoProfile } from "../demo-profile";
 
 import { candidateData } from "./candidates";
 import { approveCandidate, dismissCandidate, draftCandidate, restoreCandidate } from "./draft";
@@ -22,19 +23,25 @@ vi.mock("@/lib/prisma", async () => {
   db.client = createTestClient();
   return { prisma: db.client };
 });
+// The profile, which a test can change; the demo profile, as a rule.
+const own = vi.hoisted(() => ({ profile: undefined as unknown }));
 vi.mock("@/lib/profile-data", async () => {
   const { demoProfile } = await import("@/lib/demo-profile");
-  return { loadProfile: async () => demoProfile() };
+  return { loadProfile: async () => own.profile ?? demoProfile() };
 });
+vi.mock("@/lib/notifications/notify", () => ({ emit: vi.fn(async () => 0) }));
+// The AI model scores, as Settings → Scoring has it by default (E25-7).
+vi.mock("@/lib/env", () => ({ env: { DOSSIER_SECRET: "a".repeat(32) } }));
+vi.mock("@/lib/ai/config", () => ({ isAiConfigured: async () => true }));
 // The source gives the whole text unless a test says otherwise.
-const source = vi.hoisted(() => ({ text: null as string | null, failWriting: 0 }));
+const source = vi.hoisted(() => ({ text: null as string | null, failWriting: 0, notPosting: false }));
 vi.mock("@/lib/job-search/find", () => ({ fullText: vi.fn(async (posting: { description: string; complete: boolean }) => (posting.complete ? posting.description : source.text)) }));
 // A fake AI that answers each step of reading and writing.
 vi.mock("@/lib/ai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai")>()),
   getAiProvider: async () =>
     new MockProvider({
-      reply: (call) => {
+      reply: async (call) => {
         switch (call.json?.name) {
           case "extracted_posting":
             return {
@@ -48,9 +55,12 @@ vi.mock("@/lib/ai", async (importOriginal) => ({
               requirements: [{ text: "Strong prototyping skills in Figma", kind: "skill", skill: "Figma", years: null, language: null }],
               asksForReferences: false,
               language: "English",
+              isPosting: !source.notPosting,
             };
-          case "requirement_matches":
-            return { matches: [{ requirement: 1, skill: "Figma", language: null, certification: null }] };
+          case "posting_factors": {
+            const { factorsAnswer } = await import("@/test/scoring");
+            return factorsAnswer(call, "high");
+          }
           case "tailored_resume":
             if (source.failWriting > 0) {
               source.failWriting -= 1;
@@ -88,6 +98,7 @@ beforeEach(async () => {
   await resetDatabase(prisma());
   await seedBuiltIns(prisma());
   Object.assign(source, { text: null, failWriting: 0 });
+  own.profile = undefined;
   // Trimming renders PDFs: not what these tests are about.
 });
 afterAll(() => prisma().$disconnect());
@@ -106,6 +117,78 @@ describe("preparing a draft (E16-5)", () => {
     expect(await prisma().job.findUniqueOrThrow({ where: { id: "draft-job" } })).toMatchObject({ applicationId });
     // Not linked to Find jobs, nor applied for there, until it's approved.
     expect(await prisma().posting.count()).toBe(0);
+  });
+
+  it("chooses which projects go on the resume, as New application does, three to start (E36-13)", async () => {
+    const profile = demoProfile();
+    const [tokens] = profile.projects;
+    const more = ["Allotment planner", "Photo zine", "Chess club site", "Ledgerly payments plugin"].map((name, index) => ({ ...tokens, id: `extra-${index}`, name, bullets: `Made the ${name.toLowerCase()}`, skillIds: [] }));
+    own.profile = { ...profile, projects: [...more, tokens] };
+    const { id } = await candidate();
+    const applicationId = await draftCandidate(id, context());
+    const resume = await prisma().document.findUniqueOrThrow({ where: { applicationId_kind: { applicationId, kind: "RESUME" } }, include: { versions: true } });
+    const onIt = (resume.units as { id: string }[]).map((unit) => unit.id).filter((unitId) => unitId.startsWith("project:"));
+    expect(onIt).toHaveLength(3);
+    // The one about payments at Ledgerly is on it, whatever its place in the profile.
+    expect(onIt).toContain("project:extra-3");
+    expect(resume.trimmed).toHaveLength(2);
+    expect(resume.trimmed).toMatchObject([{ kind: "unit", lessRelevant: true }, { kind: "unit", lessRelevant: true }]);
+    expect(resume.versions[0].state).toMatchObject({ trimmed: [{ lessRelevant: true }, { lessRelevant: true }] });
+    const [message] = await prisma().chatMessage.findMany({ where: { applicationId } });
+    expect(message.text).toContain("Left out 2 projects that fit this job less.");
+  });
+
+  it("writes it from the profile of the search that first found it, else the first (E24-6)", async () => {
+    const backend = await prisma().profile.create({ data: { name: "Backend", sort: 1, levelFrom: "senior", levelTo: "lead" } });
+    const go = await prisma().agentSearch.create({ data: { name: "Go", query: { keywords: "Go", country: "nl" }, profileId: backend.id } });
+    const design = await prisma().agentSearch.create({ data: { name: "Design", query: { keywords: "Designer", country: "nl" } } });
+    const { id } = await candidate();
+    await prisma().agentCandidateSearch.create({ data: { candidateId: id, searchId: go.id, searchName: go.name, createdAt: new Date("2026-10-19T08:00:00Z") } });
+    await prisma().agentCandidateSearch.create({ data: { candidateId: id, searchId: design.id, searchName: design.name, createdAt: new Date("2026-10-19T09:00:00Z") } });
+    const applicationId = await draftCandidate(id, context());
+    expect(await prisma().application.findUniqueOrThrow({ where: { id: applicationId } })).toMatchObject({ profileId: backend.id });
+
+    const other = await candidate({ ...posting, externalId: "ledgerly-2", url: "https://jobs.example/ledgerly-2" });
+    expect(await prisma().application.findUniqueOrThrow({ where: { id: await draftCandidate(other.id, context()) } })).toMatchObject({ profileId: TEST_PROFILE_ID });
+  });
+
+  it("writes it from the profile that fits it best when its search scores against all of them (E25-5, E32-2)", async () => {
+    const backend = await prisma().profile.create({ data: { name: "Backend", sort: 1, levelFrom: "senior", levelTo: "lead" } });
+    const all = await prisma().agentSearch.create({ data: { name: "All", query: { keywords: "Designer", country: "nl" }, allProfiles: true } });
+    const { id } = await candidate();
+    await prisma().agentCandidateSearch.create({ data: { candidateId: id, searchId: all.id, searchName: all.name } });
+    // Best by coverage (E32-2): Backend covers all three; the score out of 100 doesn't decide.
+    const score = (profileId: string, value: number, hit: number) =>
+      prisma().postingScore.create({
+        data: {
+          source: posting.source,
+          externalId: posting.externalId,
+          profileId,
+          score: value,
+          reasons: [],
+          redFlags: [],
+          scoredWith: "test",
+          breakdown: { factors: [], cap: null, requirements: [0, 1, 2].map((index) => ({ text: `R${index}`, mustHave: true, covered: index < hit, evidence: null })) },
+        },
+      });
+    await score(TEST_PROFILE_ID, 90, 1);
+    await score(backend.id, 60, 3);
+    const applicationId = await draftCandidate(id, context());
+    expect(await prisma().application.findUniqueOrThrow({ where: { id: applicationId } })).toMatchObject({ profileId: backend.id });
+  });
+
+  it("says a draft is ready only when the agent prepared it on its own (E26-6)", async () => {
+    const { emit } = await import("@/lib/notifications/notify");
+    const { agentDraftJob } = await import("./draft");
+    vi.mocked(emit).mockClear();
+    const own = await candidate();
+    await agentDraftJob.run({ candidateId: own.id, auto: true }, context());
+    // Kept with no requirements, so no coverage to tell (E32-2).
+    expect(emit).toHaveBeenCalledWith("draft.ready", { applicationId: expect.any(String), title: posting.title, company: "Ledgerly", coverage: null });
+    vi.mocked(emit).mockClear();
+    const asked = await candidate({ ...posting, externalId: "ledgerly-3", url: "https://jobs.example/ledgerly-3" });
+    await agentDraftJob.run({ candidateId: asked.id, auto: false }, context());
+    expect(emit).not.toHaveBeenCalled();
   });
 
   it("makes one application, however often it's asked", async () => {
@@ -128,6 +211,21 @@ describe("preparing a draft (E16-5)", () => {
     expect(await prisma().application.count()).toBe(0);
     await draftCandidate(id, context());
     expect(await prisma().agentCandidate.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: "DRAFTED", error: null });
+  });
+
+  it("writes no draft from a text that isn't a posting, and says why (#232)", async () => {
+    const { id } = await candidate();
+    source.notPosting = true;
+    try {
+      await expect(draftCandidate(id, context())).rejects.toMatchObject({ kind: "not-posting" });
+    } finally {
+      source.notPosting = false;
+    }
+    expect(await prisma().agentCandidate.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      status: "SCORED",
+      error: "That text doesn't look like a job posting: only a cookie notice, menus or a form came through. Paste the posting itself.",
+    });
+    expect(await prisma().application.count()).toBe(0);
   });
 
   it("fetches the whole posting for a snippet, and refuses one with no text", async () => {
@@ -233,8 +331,8 @@ describe("dismissing (E16-5)", () => {
     expect(undo).toMatchObject({ id, url: posting.url, description: posting.description, reasons: ["Figma"] });
     await restoreCandidate(undo!);
     expect(await prisma().agentCandidate.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: "SCORED", url: posting.url, reasons: ["Figma"] });
-    // Out of Find jobs' Dismissed again, and not kept there for nothing.
-    expect(await prisma().posting.count()).toBe(0);
+    // Out of Positions' Dismissed again (it stays in the library, E22-5).
+    expect(await prisma().posting.count({ where: { dismissedAt: { not: null } } })).toBe(0);
   });
 
   it("leaves an approved draft alone", async () => {

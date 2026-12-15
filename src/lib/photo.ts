@@ -3,9 +3,14 @@
 // cover it like the rest of the profile. It's only ever drawn on resumes:
 // never sent to the AI.
 
-/** The stored photo's size in pixels: 3:4, enough for about 400 dpi at its largest on paper. */
-export const PHOTO_WIDTH = 480;
-export const PHOTO_HEIGHT = 640;
+/**
+ * The stored photo's size in pixels, 3:4. A theme's large photo (E35) is up
+ * to 216 units wide, 71 mm on A4, where this prints at about 260 dpi; at the
+ * regular sizes it's well over 400. Photos kept before 1.16 are 480 × 640
+ * until they're uploaded again.
+ */
+export const PHOTO_WIDTH = 720;
+export const PHOTO_HEIGHT = 960;
 
 /** The ProfileField keys: the photo, and "false" while it's kept off resumes. */
 export const PHOTO_KEY = "photo";
@@ -69,7 +74,7 @@ export type Crop = { zoom: number; x: number; y: number };
 export const MAX_ZOOM = 4;
 
 /** How much the image is scaled in the frame at a zoom. */
-export const cropScale = (image: Size, frame: Size, zoom: number) =>
+const cropScale = (image: Size, frame: Size, zoom: number) =>
   Math.max(frame.width / image.width, frame.height / image.height) * zoom;
 
 /** The crop with the zoom in range and the frame covered: the image can't move past its edges. */

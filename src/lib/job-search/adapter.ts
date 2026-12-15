@@ -1,5 +1,9 @@
 import "server-only";
 
+// What the job search hands a source (E14-1). Every built-in source runs on
+// the portal engine since E22-2 (src/lib/portals); its credentials are its
+// config's field values, by field name.
+
 import type { FoundPosting, JobSource, JSearchHost, SearchPage, SearchQuery } from "./search";
 
 // What every job source implements (E14-1). Adapters turn a source's own
@@ -19,18 +23,15 @@ export type SourceCredentials = {
   STARTUPS: Record<string, never>;
 };
 
-export type RequestContext = {
-  /** Replaces the source's own address; for the end-to-end tests' fake source. */
-  baseUrl?: string;
-  signal?: AbortSignal;
+export type JobSourceAdapter<S extends keyof SourceCredentials = keyof SourceCredentials> = {
+  source: S;
+  search: (query: SearchQuery, credentials: SourceCredentials[S], next: string | null, context?: RequestContext) => Promise<SearchPage>;
+  details: (posting: FoundPosting, credentials: SourceCredentials[S], context?: RequestContext) => Promise<string | null>;
+  test: (credentials: SourceCredentials[S], context?: RequestContext) => Promise<void>;
 };
 
-export type JobSourceAdapter<S extends JobSource> = {
-  source: S;
-  /** One page of results (the countries it covers are checked before, see SOURCE_INFO); `next` comes from the page before, null for the first. */
-  search: (query: SearchQuery, credentials: SourceCredentials[S], next: string | null, context?: RequestContext) => Promise<SearchPage>;
-  /** The whole posting's text when the search only gave its start, or null when it can't be had. */
-  details: (posting: FoundPosting, credentials: SourceCredentials[S], context?: RequestContext) => Promise<string | null>;
-  /** The smallest request that shows the source answers and takes the key. */
-  test: (credentials: SourceCredentials[S], context?: RequestContext) => Promise<void>;
+export type RequestContext = {
+  /** Replaces the source's own address; for the end-to-end tests' fake source, or a self-hosted FreeHire. */
+  baseUrl?: string;
+  signal?: AbortSignal;
 };

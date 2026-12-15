@@ -2,12 +2,15 @@
 
 import Link from "next/link";
 
+import { EntrySkillsChoice } from "@/components/documents/entry-skills-choice";
+import { LinksChoice } from "@/components/documents/links-choice";
 import { SectionOrderList, type SectionRow } from "@/components/documents/section-order-list";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { CUSTOM_SECTION_FORMATS, type ProfileData } from "@/lib/profile";
 import { resumeContent, sectionsWithContent } from "@/lib/resume-content";
 import { arrangedSections, customKey, inSidebar, sectionHeading, sectionName, withHeading, withMoved, type SectionLayout } from "@/lib/resume-sections";
 
+import { useProfileId } from "../profile/profile-id";
 import { sectionHref } from "../profile/sections";
 
 /**
@@ -19,16 +22,20 @@ import { sectionHref } from "../profile/sections";
 export function SectionsPanel({
   profile,
   includeReferences,
+  entrySkills,
   sections,
   sidebar,
   onChange,
 }: {
   profile: ProfileData;
   includeReferences: boolean;
+  /** Settings → "Show each entry's skills", which these resumes follow until they say otherwise (E36-3). */
+  entrySkills: boolean;
   sections: SectionLayout;
   sidebar: boolean;
   onChange: (next: SectionLayout) => void;
 }) {
+  const profileId = useProfileId();
   const { customSections } = profile;
   const customKeys = customSections.map((section) => customKey(section.id));
   const withContent = sectionsWithContent(resumeContent(profile, { includeReferences }));
@@ -54,7 +61,7 @@ export function SectionsPanel({
 
   const editLink = ({ key, name }: SectionRow) =>
     customOf(key) && (
-      <Link href={sectionHref(key as `custom:${string}`)} className={buttonClassName("text", "sm")}>
+      <Link href={sectionHref(key as `custom:${string}`, profileId)} className={buttonClassName("text", "sm")}>
         Edit <span className="sr-only">{name}</span>
       </Link>
     );
@@ -77,9 +84,11 @@ export function SectionsPanel({
         onRename={(key, title) => onChange(withHeading(sections, key, title))}
         actions={(entry) => editLink(entry) || null}
       />
-      <Link href={sectionHref("new")} className={buttonClassName("secondary", "sm", "self-start")}>
+      <Link href={sectionHref("new", profileId)} className={buttonClassName("secondary", "sm", "self-start")}>
         Add a section on your Profile
       </Link>
+      <EntrySkillsChoice checked={sections.entrySkills ?? entrySkills} onChange={(shown) => onChange({ ...sections, entrySkills: shown })} />
+      {profile.basics.links.length > 0 && <LinksChoice value={sections.links} onChange={(links) => onChange({ ...sections, links })} />}
       {off.length > 0 && (
         <div className="flex flex-col gap-1.5">
           <p className="text-label text-muted">Not on your resumes</p>

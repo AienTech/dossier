@@ -12,7 +12,11 @@ import { DemoRefused, seedDemo } from "./demo";
 const db = createTestClient();
 const now = new Date("2026-10-10T08:00:00Z");
 const DAY = 86_400_000;
-const basics = async () => basicsFromFields(await db.profileField.findMany());
+// The shared basics, with the first profile's headline and summary (E24-1).
+const basics = async () => {
+  const { headline, summary } = await db.profile.findFirstOrThrow({ orderBy: { sort: "asc" } });
+  return { ...basicsFromFields(await db.profileField.findMany()), headline, summary };
+};
 
 beforeEach(async () => {
   await resetDatabase(db);
@@ -21,15 +25,15 @@ beforeEach(async () => {
 afterAll(() => db.$disconnect());
 
 describe("built-in seed", () => {
-  it("creates the twelve themes and nothing else", async () => {
+  it("creates the sixteen themes and nothing else", async () => {
     expect(await db.theme.findMany({ orderBy: { id: "asc" }, select: { id: true, builtIn: true } })).toEqual(
-      ["atlas", "chronicle", "classic", "console", "editorial", "folio", "ledger", "minimal", "modern", "signal", "studio", "technical"].map((id) => ({ id, builtIn: true })),
+      ["atlas", "chronicle", "classic", "console", "editorial", "folio", "halo", "ledger", "minimal", "modern", "poster", "signal", "sorbet", "spine", "studio", "technical"].map((id) => ({ id, builtIn: true })),
     );
     // An empty profile and default settings are empty tables.
     expect(await db.profileField.count()).toBe(0);
     expect(await db.setting.count()).toBe(0);
     expect(await db.application.count()).toBe(0);
-    expect(BUILT_IN_THEMES).toHaveLength(12);
+    expect(BUILT_IN_THEMES).toHaveLength(16);
   });
 
   it("is safe to run again: it keeps the user's data and restores changed built-in themes", async () => {
@@ -42,7 +46,7 @@ describe("built-in seed", () => {
 
     expect((await basics()).name).toBe("Me");
     expect((await db.setting.findUniqueOrThrow({ where: { key: "paper" } })).value).toBe("LETTER");
-    expect(await db.theme.count()).toBe(13);
+    expect(await db.theme.count()).toBe(17);
     expect(await db.theme.findUniqueOrThrow({ where: { id: "classic" } })).toMatchObject({ accent: "#1d1c1a", headerStyle: "PLAIN", dateStyle: "INLINE" });
   });
 });

@@ -14,7 +14,9 @@ vi.mock("@/lib/prisma", async () => {
 });
 const provider = vi.hoisted(() => ({ current: undefined as unknown }));
 vi.mock("@/lib/ai", () => ({ getAiProvider: async () => provider.current }));
-vi.mock("@/lib/ai/task-options", () => ({ loadTaskOptions: async () => ({ creativity: "BALANCED", strict: true, language: null }) }));
+// The guidance the user changed (E39), which a test sets; none, as a rule.
+const changed = vi.hoisted(() => ({ guidance: undefined as Record<string, string> | undefined }));
+vi.mock("@/lib/ai/task-options", () => ({ loadTaskOptions: async () => ({ creativity: "BALANCED", strict: true, language: null, guidance: changed.guidance }) }));
 vi.mock("@/lib/profile-data", async () => {
   const { demoProfile } = await import("@/lib/demo-profile");
   return { loadProfile: async () => demoProfile(), loadFactTexts: async () => [] };
@@ -36,6 +38,7 @@ const units = async (kind: "RESUME" | "COVER_LETTER") =>
 const lastMessage = () => prisma().chatMessage.findFirstOrThrow({ where: { applicationId: "app-1" }, orderBy: { createdAt: "desc" } });
 
 beforeEach(async () => {
+  changed.guidance = undefined;
   await resetDatabase(prisma());
   await prisma().application.create({
     data: {
@@ -59,15 +62,47 @@ describe("refineJob (E8-5)", () => {
     const saved = await lastMessage();
     expect(result).toEqual({ messageId: saved.id, edited: [{ document: "RESUME", unitId: "summary" }] });
     // A version of the resume as changed, named by the request (E8-10).
-    expect(await prisma().documentVersion.findMany({ select: { cause: true, detail: true } })).toEqual([{ cause: "REFINED", detail: "Make the summary shorter" }]);
+    expect(await prisma().documentVersion.findMany({ select: { cause: true, detail: true, writtenWith: true } })).toEqual([{ cause: "REFINED", detail: "Make the summary shorter", writtenWith: "refine-chat@11" }]);
     expect(saved).toMatchObject({
       role: "AI",
       text: "Trimmed your summary.",
-      writtenWith: "refine-chat@9",
+      writtenWith: "refine-chat@11",
       previousTone: null,
       edits: [{ document: "RESUME", unitId: "summary", text: "Designer of calm tools.", previousText: resume[0].text }],
     });
     expect((await units("RESUME"))[0].text).toBe("Designer of calm tools.");
+  });
+
+  it("says on the reply and on the version when the user's own guidance wrote the change (E39-4)", async () => {
+    // The house style is in the chat's prompt, as in every prompt that writes a document.
+    changed.guidance = { "house-style": "British spelling." };
+    provider.current = reply({ reply: "Trimmed your summary.", edits: [{ document: "RESUME", unitId: "summary", text: "Designer of calm tools." }] });
+    await ask("Make the summary shorter");
+    expect(await lastMessage()).toMatchObject({ writtenWith: "refine-chat@11+own" });
+    expect(await prisma().documentVersion.findMany({ select: { cause: true, writtenWith: true } })).toEqual([{ cause: "REFINED", writtenWith: "refine-chat@11+own" }]);
+  });
+
+  it("keeps which requirements the new lines serve, by the match's texts (E30-12)", async () => {
+    const role = resume.find((unit) => unit.id.startsWith("experience:"))!;
+    const kept = role.text.split("\n")[0];
+    await prisma().application.update({
+      where: { id: "app-1" },
+      data: { match: { items: [{ requirement: "Design systems", result: "covered", skill: null, experienceIds: [], note: null }, { requirement: "Payments", result: "gap", skill: null, experienceIds: [], note: null }] } },
+    });
+    await prisma().document.update({
+      where: { applicationId_kind: { applicationId: "app-1", kind: "RESUME" } },
+      data: { units: resume.map((unit) => (unit.id === role.id ? { ...unit, serves: [{ line: kept, requirements: ["Design systems"] }] } : unit)) },
+    });
+    const mock = reply({ reply: "Added payouts.", edits: [{ document: "RESUME", unitId: role.id, text: `${kept}\nDesigned payout flows`, serves: [2] }] });
+    provider.current = mock;
+    await ask("Mention payouts");
+    // The match's requirements go along, numbered.
+    expect(JSON.stringify(mock.calls[0])).toContain('\\"n\\": 2');
+    const changed = (await units("RESUME")).find((unit) => unit.id === role.id);
+    expect(changed?.serves).toEqual([
+      { line: kept, requirements: ["Design systems"] },
+      { line: "Designed payout flows", requirements: ["Payments"] },
+    ]);
   });
 
   it("edits the email, which the model sees once there is one", async () => {
@@ -133,6 +168,29 @@ describe("refineJob (E8-5)", () => {
     provider.current = mock;
     await ask("Make it shorter");
     expect(JSON.stringify(mock.calls)).not.toContain("Salary floor");
+  });
+});
+
+describe("Ask (E30-10, AP5)", () => {
+  it("answers a question without changing a document or making a version", async () => {
+    const mock = new MockProvider({ reply: () => "They care most about design systems." });
+    provider.current = mock;
+    const message = await prisma().chatMessage.create({ data: { applicationId: "app-1", role: "USER", text: "What matters most to them?" } });
+    const result = await refineJob.run({ applicationId: "app-1", messageId: message.id, request: "What matters most to them?", target: null, viewing: "RESUME", mode: "ask" }, context);
+    const saved = await lastMessage();
+    expect(result).toEqual({ messageId: saved.id, edited: [] });
+    expect(saved).toMatchObject({ role: "AI", text: "They care most about design systems.", writtenWith: "answer-question@2", edits: null });
+    expect(await units("RESUME")).toEqual(resume);
+    expect(await prisma().documentVersion.count()).toBe(0);
+    // With the user's own guidance it's still an answer, which the history shows (E39-4).
+    changed.guidance = { "answer-question": "One sentence." };
+    await refineJob.run({ applicationId: "app-1", messageId: message.id, request: "What matters most to them?", target: null, viewing: "RESUME", mode: "ask" }, context);
+    expect(await lastMessage()).toMatchObject({ role: "AI", writtenWith: "answer-question@2+own" });
+    expect(await prisma().documentVersion.count()).toBe(0);
+    // From the profile, the posting and the facts: the documents don't go along.
+    const sent = JSON.stringify(mock.calls[0]);
+    expect(sent).toContain("Ledgerly is hiring a Senior Product Designer.");
+    expect(sent).not.toContain(resume[0].text);
   });
 });
 

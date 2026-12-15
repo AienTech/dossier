@@ -8,7 +8,7 @@ import { PAGE_WIDTH } from "@/lib/themes";
 import styles from "./document.module.css";
 
 /** The canvas between two sheets of a paged preview, in page units. */
-export const SHEET_GAP = 32;
+const SHEET_GAP = 32;
 
 const never = () => () => {};
 
@@ -26,6 +26,24 @@ function pageHeightOf(style: CSSStyleDeclaration, paged: boolean): number {
   if (!paged) return number("--page-height");
   const width = number("--paper-width");
   return width ? (PAGE_WIDTH * number("--paper-height")) / width : 0;
+}
+
+/**
+ * What a page that paints to the paper's edge (E35-1) asks every sheet to
+ * draw: its colour, and its edge bar on the side the document starts at.
+ */
+export function sheetPaint(style: CSSStyleDeclaration, dir: string): { style: CSSProperties; bar: boolean; dir: string } {
+  const value = (name: string) => style.getPropertyValue(name).trim();
+  const background = value("--sheet-bg");
+  const bar = value("--bar-width") !== "";
+  return {
+    style: {
+      ...(background && { background }),
+      ...(bar && { "--bar-width": value("--bar-width"), "--bar-inset": value("--bar-inset"), "--accent": value("--accent") }),
+    } as CSSProperties,
+    bar,
+    dir: dir === "rtl" ? "rtl" : "ltr",
+  };
 }
 
 /**
@@ -63,6 +81,7 @@ export function DocumentPreview({
   notice,
   onPages,
   className,
+  maxWidth = PAGE_WIDTH,
   children,
 }: {
   label: ReactNode;
@@ -72,6 +91,8 @@ export function DocumentPreview({
   /** Told the number of pages after each measurement, for "Fit to one page" (public issue 69). */
   onPages?: (pages: number) => void;
   className?: string;
+  /** How wide the page may grow, in pixels: its real size unless said, e.g. 820 on an application (E30-9). */
+  maxWidth?: number;
   /** A document component, e.g. ResumeDocument. */
   children: ReactNode;
 }) {
@@ -81,6 +102,8 @@ export function DocumentPreview({
   // The page's height and top padding in page units, for the sheets and page-end lines.
   const [pageHeight, setPageHeight] = useState(0);
   const [padY, setPadY] = useState(0);
+  // What a bleed theme paints on every sheet (E35-1): the page sets it, the sheets draw it.
+  const [sheetStyle, setSheetStyle] = useState<{ style: CSSProperties; bar: boolean; dir: string }>({ style: {}, bar: false, dir: "ltr" });
 
   // After every render, since a new theme can change the page padding
   // without changing its height, and whenever the page's size changes, e.g.
@@ -96,6 +119,8 @@ export function DocumentPreview({
       onPages?.(counted);
       setPageHeight(pageHeightOf(style, paged));
       setPadY(Number(style.getPropertyValue("--pad-y")) || 0);
+      const painted = sheetPaint(style, page.dir);
+      setSheetStyle((before) => (JSON.stringify(before) === JSON.stringify(painted) ? before : painted));
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -108,13 +133,13 @@ export function DocumentPreview({
   return (
     <div
       className={cn(
-        "@container flex min-w-0 flex-[999_1_480px] flex-col items-center overflow-auto bg-canvas px-10 pt-10 pb-16",
+        "@container flex min-w-0 flex-[999_1_480px] flex-col items-center overflow-auto bg-canvas px-10 pt-10 pb-[var(--composer-space,4rem)]",
         className,
       )}
     >
-      <div className="flex flex-col gap-4" style={{ "--u": "min(1px, calc(100cqw / 640))" } as CSSProperties}>
-        <div className="flex w-[calc(var(--u)*640)] justify-between gap-3 text-meta text-muted">
-          <span>{label}</span>
+      <div className="flex flex-col gap-4" style={{ "--u": `min(${maxWidth / PAGE_WIDTH}px, calc(100cqw / ${PAGE_WIDTH}))` } as CSSProperties}>
+        <div className="flex w-[calc(var(--u)*640)] items-center justify-between gap-3 text-meta text-muted">
+          <span className="min-w-0">{label}</span>
           <span>{typeof meta === "function" ? meta(pages) : meta}</span>
         </div>
         {notice && <div className="w-[calc(var(--u)*640)]">{typeof notice === "function" ? notice(pages) : notice}</div>}
@@ -138,8 +163,9 @@ export function DocumentPreview({
               <div
                 key={index}
                 aria-hidden
-                className={styles.sheet}
-                style={{ top: `calc(var(--u) * ${index * (pageHeight + SHEET_GAP)})`, height: `calc(var(--u) * ${pageHeight})` }}
+                dir={sheetStyle.dir}
+                className={cn(styles.sheet, sheetStyle.bar && styles.sheetBar)}
+                style={{ ...sheetStyle.style, top: `calc(var(--u) * ${index * (pageHeight + SHEET_GAP)})`, height: `calc(var(--u) * ${pageHeight})` }}
               />
             ))}
           {!paged &&

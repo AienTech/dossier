@@ -5,10 +5,11 @@ import { clearJobSearchCache } from "@/lib/job-search/cache";
 import { EMPTY_QUERY, type FoundPosting } from "@/lib/job-search/search";
 import { encryptSecret, JOB_SOURCE_KEY, TYPESAFE_KEY } from "@/lib/secrets";
 import { saveSettings } from "@/lib/settings-data";
-import { createTestClient, resetDatabase } from "@/test/db";
+import { createTestClient, resetDatabase, TEST_PROFILE_ID } from "@/test/db";
 import { jsearchV2LastPage } from "@/test/job-search-fixtures";
 
 import {
+  addPositionByHand,
   dismissFoundPosting,
   loadFullText,
   removeJobSearch,
@@ -32,6 +33,7 @@ vi.mock("@/lib/auth/session", () => ({
   getSession: async () => ({ persistent: false, issuedAt: new Date(), expiresAt: new Date(Date.now() + 60_000) }),
 }));
 vi.mock("@/lib/env", () => ({ env: { DOSSIER_SECRET: "a".repeat(32) } }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 const ai = vi.hoisted(() => ({ ready: true }));
 vi.mock("@/lib/ai/config", () => ({ isAiConfigured: async () => ai.ready, isAiUsable: async () => ai.ready }));
 vi.mock("@/lib/jobs/runner", async (importOriginal) => ({
@@ -90,7 +92,8 @@ describe("Find jobs actions", () => {
     expect(await restorePosting({ source: "JSEARCH", externalId: "job-1", saved: true })).toEqual({ ok: true, data: null });
     expect(await prisma().posting.findFirstOrThrow()).toMatchObject({ savedAt: expect.any(Date), dismissedAt: null });
     expect(await unsavePosting({ source: "JSEARCH", externalId: "job-1" })).toEqual({ ok: true, data: null, toast: "Removed from Saved." });
-    expect(await prisma().posting.count()).toBe(0);
+    // It stays in the library (E22-5), neither saved nor dismissed, and seen.
+    expect(await prisma().posting.findFirstOrThrow()).toMatchObject({ savedAt: null, dismissedAt: null, seenAt: expect.any(Date) });
   });
 
   it("refuses postings with links that aren't web addresses", async () => {
@@ -122,6 +125,61 @@ describe("Find jobs actions", () => {
   });
 });
 
+describe("Add a position (E40-2)", () => {
+  const position = { title: "Service Designer", company: "Harbour Freight", url: "jobs.example/harbour/42", place: "Rotterdam", salary: "EUR 60,000 a year", description: "" };
+
+  it("keeps it under Saved as added by you, with nothing sent to an AI model", async () => {
+    ai.ready = false;
+    const added = await addPositionByHand(position);
+    if (!added.ok) throw new Error(added.error);
+    expect(added).toMatchObject({ data: { again: false }, toast: "Added to Saved." });
+    const row = await prisma().posting.findUniqueOrThrow({ where: { id: added.data.id } });
+    expect(row).toMatchObject({
+      source: "ADDED",
+      title: "Service Designer",
+      company: "Harbour Freight",
+      place: "Rotterdam",
+      url: "https://jobs.example/harbour/42",
+      salary: "EUR 60,000 a year",
+      salaryMin: 60000,
+      description: "",
+      complete: false,
+      savedAt: expect.any(Date),
+      matchCompany: expect.stringContaining("harbour"),
+    });
+    // Nothing started, so nothing went to a model: no job, and no score.
+    expect(await prisma().job.count()).toBe(0);
+    expect(await prisma().postingScore.count()).toBe(0);
+  });
+
+  it("keeps the same position once: by its link, or without one by its title, company and place", async () => {
+    const first = await addPositionByHand(position);
+    const again = await addPositionByHand({ ...position, title: "Service Designer (m/f/d)", url: "https://www.jobs.example/harbour/42?utm_source=x" });
+    expect(again).toMatchObject({ data: { id: first.ok ? first.data.id : "", again: true }, toast: "That position is already in Saved." });
+    const plain = { ...position, url: "" };
+    const one = await addPositionByHand(plain);
+    const two = await addPositionByHand({ ...plain, title: " service  designer ", company: "HARBOUR FREIGHT" });
+    expect(two.ok && one.ok && two.data.id === one.data.id).toBe(true);
+    expect(await prisma().posting.count({ where: { source: "ADDED" } })).toBe(2);
+  });
+
+  it("asks for a title or a company, and a link that's a web address", async () => {
+    expect(await addPositionByHand({ ...position, title: " ", company: "" })).toMatchObject({ ok: false, error: "Give the title or the company." });
+    expect(await addPositionByHand({ ...position, url: "javascript:alert(1)" })).toMatchObject({ ok: false, error: "That link isn't a web address." });
+  });
+
+  it("can become an application like any other posting, without asking a portal for its text", async () => {
+    const added = await addPositionByHand(position);
+    const row = await prisma().posting.findUniqueOrThrow({ where: { id: added.ok ? added.data.id : "" } });
+    const requests = stubFetch(() => json({}));
+    const started = await startApplicationFrom({ posting: { source: "ADDED", externalId: row.externalId, title: row.title, company: row.company, place: row.place, remote: null, salary: row.salary, postedAt: null, url: row.url, via: "", description: "", complete: false } });
+    expect(started).toMatchObject({ ok: true, data: { postingId: row.id } });
+    expect(requests).toHaveLength(0);
+    // Still under Saved, as it was.
+    expect((await prisma().posting.findUniqueOrThrow({ where: { id: row.id } })).savedAt).not.toBeNull();
+  });
+});
+
 describe("Score (#208)", () => {
   it("scores a posting in the background, and follows a scoring already under way", async () => {
     const { startJob } = await import("@/lib/jobs/runner");
@@ -129,6 +187,14 @@ describe("Score (#208)", () => {
     expect(startJob).toHaveBeenLastCalledWith(expect.objectContaining({ type: "posting-score" }), { posting }, { key: "posting-score:JSEARCH:job-1" });
     const running = await prisma().job.create({ data: { type: "posting-score", key: "posting-score:JSEARCH:job-1", status: "RUNNING", input: { posting } } });
     expect(await startScoringPosting({ posting })).toEqual({ ok: true, data: { jobId: running.id } });
+  });
+
+  it("waits until the profile's levels are chosen, saying where to choose them (E24-3)", async () => {
+    await prisma().profile.update({ where: { id: TEST_PROFILE_ID }, data: { levelFrom: null, levelTo: null } });
+    expect(await startScoringPosting({ posting })).toEqual({
+      ok: true,
+      data: { setLevels: { profileId: TEST_PROFILE_ID, name: "My profile", message: "Set the levels for “My profile” first.", href: `/profile?section=target&profile=${TEST_PROFILE_ID}` } },
+    });
   });
 
   it("says when there's no AI provider to score with", async () => {
