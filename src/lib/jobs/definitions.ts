@@ -9,7 +9,6 @@ import "./regenerate-unit";
 import "./refine";
 import "./write-email";
 import "./write-document";
-import "./score-resume";
 import "./analyze-rejection";
 import "./audit-pre-application";
 import "./check-requirements";
