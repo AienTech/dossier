@@ -336,9 +336,9 @@ export async function freezeSentApplications(db: Db = prisma): Promise<number> {
  * also settles it. A resume sent since says how it shows its links itself.
  */
 export async function keepSentLinksAsAddresses(db: Db = prisma): Promise<number> {
-  const sent = await db.application.findMany({ where: { frozen: { not: Prisma.DbNull } }, select: { id: true, frozen: true, sections: true } });
+  const sent = await db.application.findMany({ where: { frozen: { not: Prisma.DbNull } }, select: { id: true, frozen: true, sections: true, updatedAt: true } });
   let kept = 0;
-  for (const { id, frozen, sections } of sent) {
+  for (const { id, frozen, sections, updatedAt } of sent) {
     const copy = frozen as { profile?: { basics?: Record<string, unknown> } } | null;
     const basics = copy?.profile?.basics;
     if (!copy || !basics || "links" in basics) continue;
@@ -349,6 +349,8 @@ export async function keepSentLinksAsAddresses(db: Db = prisma): Promise<number>
       data: {
         frozen: asJson({ ...copy, profile: { ...copy.profile, basics: { ...rest, links: linksFrom(undefined, basics) } } }),
         sections: asJson({ links: "ADDRESS", ...((sections as object | null) ?? {}) }),
+        // The upgrade changes how the copy is stored, not the application: it keeps its last update.
+        updatedAt,
       },
     });
     kept += 1;
