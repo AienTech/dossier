@@ -427,6 +427,15 @@ describe("resumes sent before 1.16 (E36-2)", () => {
     expect(await keepSentLinksAsAddresses()).toBe(0);
   });
 
+  it("keep their last update (#188)", async () => {
+    const id = await sentBefore();
+    const updatedAt = new Date("2026-01-02T03:04:05.000Z");
+    await prisma().application.update({ where: { id }, data: { updatedAt } });
+
+    expect(await keepSentLinksAsAddresses()).toBe(1);
+    expect((await prisma().application.findUniqueOrThrow({ where: { id }, select: { updatedAt: true } })).updatedAt).toEqual(updatedAt);
+  });
+
   it("draw the resume with the addresses it was sent with", async () => {
     const id = await sentBefore();
     await keepSentLinksAsAddresses();
