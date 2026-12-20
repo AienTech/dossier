@@ -33,6 +33,7 @@ const email = (extra: Partial<EmailView>): EmailView => ({
   replyGaps: [],
   handled: false,
   read: true,
+  readingJob: null,
   application: { id: "nw", company: "Northwind", role: "Designer", status: "SENT" },
   ...extra,
 });
