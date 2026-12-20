@@ -156,10 +156,11 @@ export const testAiConnection = action(z.object({}), async () => {
   try {
     const config = await loadAiConfig();
     const provider = createProvider({ ...config, timeoutMs: Math.min(config.timeoutMs, TEST_TIMEOUT_MS) });
-    const { model, latencyMs } = await provider.test();
+    const { model, latencyMs, thinking } = await provider.test();
     const seconds = Math.round(latencyMs / 100) / 10;
-    await saveSettings({ aiTest: { ...tested, ok: true, seconds, error: null } });
-    return { connected: true as const, model, seconds, at: tested.at };
+    // What became of Thinking: Off, for the section to say (public issue 190).
+    await saveSettings({ aiTest: { ...tested, ok: true, seconds, error: null, ...(thinking ? { thinking } : {}) } });
+    return { connected: true as const, model, seconds, at: tested.at, ...(thinking ? { thinking } : {}) };
   } catch (error) {
     if (!(error instanceof AiError)) throw error;
     await saveSettings({ aiTest: { ...tested, ok: false, seconds: null, error: error.message } });

@@ -9,7 +9,7 @@ import { SCORERS } from "@/lib/scoring/scorers";
 import { startupsRefreshSchema } from "@/lib/startups/types";
 import { AGENT_MAX_SLOTS_PER_RUN } from "@/lib/agent/limits";
 import { guidanceSettingSchema } from "@/lib/ai/guidance";
-import { AI_TIMEOUT_LIMITS } from "@/lib/ai/provider-options";
+import { AI_TIMEOUT_LIMITS, THINKING_OUTCOMES } from "@/lib/ai/provider-options";
 import { COVERS, coversFromScore, type Covers } from "@/lib/posting-coverage";
 
 /** Date styles for documents (SET-6), labelled with an example as in the prototype. */
@@ -100,6 +100,8 @@ const aiTestSchema = z.object({
   seconds: z.number().nullable(),
   /** What went wrong, for one that didn't. */
   error: z.string().nullable(),
+  /** What became of Thinking: Off, when it isn't simply off (public issue 190). */
+  thinking: z.enum(THINKING_OUTCOMES).optional().catch(undefined),
 });
 export type AiTest = z.infer<typeof aiTestSchema>;
 

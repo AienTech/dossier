@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -257,6 +257,22 @@ describe("Thinking (E37-7, public issue 181)", () => {
     expect(thinking).toHaveValue("off");
     await user.selectOptions(thinking, "Automatic");
     await waitFor(() => expect(thinking).toHaveValue("off"));
+  });
+
+  it("says when the last test showed Off couldn't be had as asked (public issue 190)", async () => {
+    const user = userEvent.setup();
+    const gemini = { ...local, provider: "OPENAI" as const, baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-4", thinking: "off" as const };
+    render(<AiProviderSection initial={{ ...gemini, test: { ...tested, thinking: "lowest" } }} />);
+    expect(screen.getByLabelText("Thinking")).toHaveAccessibleDescription("This model can't answer without thinking, so it's asked to think as little as it can (low).");
+    cleanup();
+
+    // From a test run now, too.
+    vi.mocked(testAiConnection).mockResolvedValue({ ok: true, data: { connected: true, model: "gemini-4", seconds: 2.1, at: tested.at, thinking: "unsent" } });
+    render(<AiProviderSection initial={gemini} />);
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Thinking")).toHaveAccessibleDescription("This server took none of the ways of asking a model not to think, so the model thinks as the server decides."),
+    );
   });
 
   it("isn't offered where Dossier asks in the provider's own way, or for the scoring model, which shares it", () => {

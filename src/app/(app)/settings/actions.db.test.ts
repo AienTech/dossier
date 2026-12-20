@@ -211,6 +211,13 @@ describe("testAiConnection and listAiModels", () => {
     expect((await settings()).aiTest).toMatchObject({ ok: false, seconds: null, error: "Choose a model in Settings → AI provider first." });
   });
 
+  it("keep what became of Thinking: Off, for the section to say (public issue 190)", async () => {
+    const mock = new MockProvider({ model: "gemini-4" });
+    provider.current = { kind: mock.kind, model: mock.model, complete: mock.complete.bind(mock), listModels: mock.listModels.bind(mock), test: async () => ({ model: "gemini-4", latencyMs: 1200, thinking: "lowest" as const }) };
+    expect(await testAiConnection({})).toMatchObject({ ok: true, data: { connected: true, thinking: "lowest" } });
+    expect((await settings()).aiTest).toMatchObject({ ok: true, thinking: "lowest" });
+  });
+
   it("report a failure in plain words", async () => {
     provider.current = new MockProvider({ model: null });
     expect(await testAiConnection({})).toEqual({
