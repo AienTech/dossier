@@ -41,11 +41,11 @@ import {
   linkEmail,
   loadFreeSlots,
   markHandled,
-  rereadEmail,
   saveGoogleClient,
   saveGoogleSettings,
   saveReplyDraft,
   startDraftingReply,
+  startReadingEmail,
 } from "./actions";
 import { inboxCount, loadConversation, loadInbox, waitingByApplication } from "./inbox-data";
 
@@ -143,12 +143,20 @@ describe("the inbox (E15-3)", () => {
     expect(await inboxCount()).toBe(2);
   });
 
-  it("has the AI read a mail again", async () => {
-    await prisma().emailMessage.update({ where: { id: "e2" }, data: { applicationId: "lg" } });
-    expect(await rereadEmail({ emailId: "e2" })).toMatchObject({ ok: true });
-    expect(await prisma().emailMessage.findUniqueOrThrow({ where: { id: "e2" } })).toMatchObject({ kind: "OFFER", suggestedStatus: "OFFER" });
+  it("has the AI read a mail again, in the background", async () => {
+    expect(await startReadingEmail({ emailId: "e2" })).toEqual({ ok: true, data: "job-1" });
+    expect(await startReadingEmail({ emailId: "nope" })).toMatchObject({ ok: false, error: "That email is no longer in Dossier." });
     ai.ready = false;
-    expect(await rereadEmail({ emailId: "e2" })).toMatchObject({ ok: false });
+    expect(await startReadingEmail({ emailId: "e2" })).toMatchObject({ ok: false });
+  });
+
+  it("shows which mail a job is reading, so a reload follows it", async () => {
+    await prisma().emailMessage.update({ where: { id: "e2" }, data: { classifiedWith: null } });
+    const job = await prisma().job.create({ data: { type: "read-email", key: "read-email:e2", input: { emailId: "e2" }, status: "RUNNING" } });
+    await prisma().job.create({ data: { type: "read-email", key: "read-email:e1", input: { emailId: "e1" }, status: "DONE" } });
+    const inbox = await loadInbox();
+    expect(inbox.unmatched.find((email) => email.id === "e2")).toMatchObject({ readingJob: job.id });
+    expect([...inbox.waiting, ...inbox.updates].every((email) => email.readingJob === null)).toBe(true);
   });
 });
 
