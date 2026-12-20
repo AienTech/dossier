@@ -2,23 +2,26 @@ import { AlignmentType, ImageRun, Paragraph } from "docx";
 
 import { PhotoPosition, PhotoShape } from "@/generated/prisma/enums";
 import { isPhotoDataUrl } from "@/lib/photo";
-import { PHOTO_SHAPES } from "@/lib/themes";
+import { photoSize } from "@/lib/themes";
 
-import { unitsToPixels, unitsToPoints, unitsToTwips } from "./geometry";
+import { unitsToPixels, unitsToPoints } from "./geometry";
 import { bidi, twipsIn, type DocContext } from "./runs";
 
 // The profile photo. The stored image is always 3:4; square shapes show the
 // middle of it through ImageRun's crop percentages instead of stretching the
-// face. Word can only clip a picture to a rectangle, so a circle or rounded
-// square is baked into the PNG's alpha channel here, which Word draws as
+// face. Word can only clip a picture to a rectangle, so the shape is
+// baked into the PNG's alpha channel here, which Word draws as
 // transparent corners over the banner or the paper.
 
 export type PhotoPlace = "header" | "sidebar";
 
 const TYPES: Record<string, "jpg" | "png"> = { jpeg: "jpg", png: "png" };
 
-/** The corner radius of the rounded shape, in page units (document.module.css). */
-const ROUNDED_RADIUS = 12;
+/** The photo dimensions from the same theme geometry as the preview. */
+export function photoBox({ resolved }: DocContext, place: PhotoPlace) {
+  const { shape, large } = resolved.photo;
+  return photoSize(shape, place, large, resolved.sidebar.width);
+}
 
 type Sharp = typeof import("sharp").default;
 
@@ -37,20 +40,19 @@ function loadSharp(): Promise<Sharp | null> {
 }
 
 /**
- * The photo as Word draws it. The circle and rounded shapes are clipped here,
- * because Word cannot; those come out as a square PNG with transparent corners.
+ * The photo as Word draws it, with transparent corners for curved shapes.
  */
 export async function photoImage(ctx: DocContext, src: string | null, name: string, place: PhotoPlace): Promise<ImageRun | null> {
   if (!src || !isPhotoDataUrl(src)) return null;
   const match = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(src);
   if (!match) return null;
 
-  const { shape } = ctx.resolved.photo;
-  const { width, height } = PHOTO_SHAPES[shape][place];
+  const { shape, large } = ctx.resolved.photo;
+  const { width, height } = photoBox(ctx, place);
   // The source is 3:4. Trimming 12.5% off the top and bottom of a 3:4 image
   // leaves a square, the middle of the crop the preview shows.
-  const square = shape !== PhotoShape.PORTRAIT;
-  const clipped = shape === PhotoShape.CIRCLE || shape === PhotoShape.ROUNDED;
+  const square = width === height;
+  const clipped = shape !== PhotoShape.PORTRAIT && shape !== PhotoShape.SQUARE;
 
   let data: Uint8Array = Buffer.from(match[2], "base64");
   let type = TYPES[match[1]];
@@ -65,7 +67,8 @@ export async function photoImage(ctx: DocContext, src: string | null, name: stri
       if (clipped) {
         // Enough pixels for 300 dpi on paper, so a masked PNG stays small.
         const printWidth = Math.round((unitsToPoints(width, ctx.paper) / 72) * 300);
-        data = await maskedPhoto(sharp, data, shape === PhotoShape.CIRCLE ? "circle" : "rounded", ROUNDED_RADIUS / width, printWidth);
+        const radius = shape === PhotoShape.CIRCLE || shape === PhotoShape.DISC ? 0.5 : (large ? 24 : 12) / width;
+        data = await maskedPhoto(sharp, data, shape === PhotoShape.ARCH, radius, printWidth, height / width);
         type = "png";
         masked = true;
       }
@@ -90,38 +93,33 @@ export async function photoImage(ctx: DocContext, src: string | null, name: stri
 }
 
 /**
- * The middle square of the photo, clipped to a circle or a rounded square and
- * returned as a PNG with transparency where the shape cuts it away. It is
- * scaled to `target` pixels across (print resolution) to keep the package
- * small: a photo as PNG is much larger than its JPEG source.
+ * Crop to the displayed aspect and clip the corners; limit the PNG to print
+ * resolution so it does not overwhelm the package.
  */
 async function maskedPhoto(
   sharp: Sharp,
   image: Uint8Array,
-  shape: "circle" | "rounded",
+  arch: boolean,
   radius: number,
   target: number,
+  aspect: number,
 ): Promise<Uint8Array> {
   const { width = 0, height = 0 } = await sharp(image).metadata();
   if (!width || !height) throw new Error("The photo has no readable size.");
-  const side = Math.min(width, height);
-  const size = Math.max(1, Math.min(side, target));
-  const square = await sharp(image)
-    .extract({
-      left: Math.round((width - side) / 2),
-      top: Math.round((height - side) / 2),
-      width: side,
-      height: side,
-    })
-    .resize(size, size, { fit: "cover" })
+  const size = Math.max(1, Math.floor(Math.min(width, height / aspect, target)));
+  const tall = Math.round(size * aspect);
+  const cropped = await sharp(image)
+    .resize(size, tall, { fit: "cover" })
     .png()
     .toBuffer();
-  const corner = shape === "circle" ? size / 2 : Math.round(radius * size);
+  const corner = radius * size;
+  const outline = arch
+    ? `<path d="M0 ${tall} V${size / 2} A${size / 2} ${size / 2} 0 0 1 ${size} ${size / 2} V${tall} Z" fill="#fff"/>`
+    : `<rect width="${size}" height="${tall}" rx="${corner}" fill="#fff"/>`;
   const mask = Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">` +
-      `<rect width="${size}" height="${size}" rx="${corner}" ry="${corner}" fill="#fff"/></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${tall}">${outline}</svg>`,
   );
-  return await sharp(square).composite([{ input: mask, blend: "dest-in" }]).png({ compressionLevel: 9 }).toBuffer();
+  return await sharp(cropped).composite([{ input: mask, blend: "dest-in" }]).png({ compressionLevel: 9 }).toBuffer();
 }
 
 /** A photo above the name follows the header's alignment; a sidebar photo stays at its start. */
@@ -132,10 +130,4 @@ export function photoParagraph(ctx: DocContext, image: ImageRun, after = 8): Par
     spacing: { before: 0, after: twipsIn(ctx.paper, after) },
     children: [image],
   });
-}
-
-/** The width a photo needs in a header's two-column table, in twips. */
-export function photoWidth(ctx: DocContext, place: PhotoPlace): number {
-  const { width } = PHOTO_SHAPES[ctx.resolved.photo.shape][place];
-  return unitsToTwips(width, ctx.paper);
 }

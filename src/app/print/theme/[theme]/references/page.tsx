@@ -35,6 +35,7 @@ export default async function PrintThemeReferencesPage({ params, searchParams }:
         profile={demoProfile()}
         paper={settings.paper}
         includeReferences
+        entrySkills={settings.entrySkills}
         language={settings.resumeLanguage}
       />
     </>

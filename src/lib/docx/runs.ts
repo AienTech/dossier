@@ -1,9 +1,9 @@
-import { LineRuleType, TextRun } from "docx";
+import { ExternalHyperlink, LineRuleType, TextRun } from "docx";
 
-import type { PaperSize } from "@/generated/prisma/enums";
+import type { PaperSize, ThemeFont } from "@/generated/prisma/enums";
 import { hasRightToLeft } from "@/lib/document-language";
-import { CONTACT_SEPARATOR } from "@/lib/resume-content";
-import { SIDEBAR, THEME_FONTS, type ResolvedTheme } from "@/lib/themes";
+import { CONTACT_SEPARATOR, type ContactItem } from "@/lib/resume-content";
+import { THEME_FONTS, type ResolvedTheme } from "@/lib/themes";
 
 import { contentWidthTwips, lineBoxTwips, unitsToHalfPoints, unitsToPoints, unitsToTwips } from "./geometry";
 import {
@@ -51,6 +51,7 @@ export type DocContext = {
   dir: "ltr" | "rtl";
   language: DocLanguage;
   fonts: FontCollector;
+  textColor?: string;
 };
 
 /** The BCP 47 tag to put on runs, with the slots CJK and bidi text use. */
@@ -91,22 +92,22 @@ export class FontCollector {
 export function createContext(input: {
   paper: PaperSize;
   resolved: ResolvedTheme;
-  headFont: string;
-  bodyFont: string;
+  headFont: ThemeFont;
+  bodyFont: ThemeFont;
   lang?: string;
   dir: "ltr" | "rtl";
 }): DocContext {
   return {
     paper: input.paper,
     resolved: input.resolved,
-    headKey: WORD_FONT_KEYS[input.headFont as keyof typeof WORD_FONT_KEYS],
-    bodyKey: WORD_FONT_KEYS[input.bodyFont as keyof typeof WORD_FONT_KEYS],
+    headKey: WORD_FONT_KEYS[input.headFont],
+    bodyKey: WORD_FONT_KEYS[input.bodyFont],
     lang: input.lang,
     dir: input.dir,
     language: wordLanguage(input.lang),
     fonts: new FontCollector(
-      WORD_FONT_KEYS[input.headFont as keyof typeof WORD_FONT_KEYS],
-      WORD_FONT_KEYS[input.bodyFont as keyof typeof WORD_FONT_KEYS],
+      WORD_FONT_KEYS[input.headFont],
+      WORD_FONT_KEYS[input.bodyFont],
     ),
   };
 }
@@ -121,7 +122,7 @@ export const bodyHalfPoints = (ctx: DocContext) => unitsToHalfPoints(ctx.resolve
 export const twipsIn = (paper: PaperSize, units: number) => unitsToTwips(units, paper);
 
 /** The text width on the page with the theme's side padding. */
-export const textWidth = (ctx: DocContext) => contentWidthTwips(ctx.paper, ctx.resolved.density.paddingX);
+export const textWidth = (ctx: DocContext) => contentWidthTwips(ctx.paper, ctx.resolved.paddingStart, ctx.resolved.density.paddingX);
 
 /**
  * A paragraph's line box for text `units` tall: its CSS line-height as Word's
@@ -249,7 +250,7 @@ export function runsFor(ctx: DocContext, text: string, style: RunStyle = {}): Te
   const units = style.units ?? ctx.resolved.density.fontSize;
   const size = unitsToHalfPoints(units, ctx.paper);
   const scale = sizeScale(ctx, units);
-  const color = style.color ?? TEXT;
+  const color = style.color ?? ctx.textColor ?? TEXT;
   const runs: TextRun[] = [];
   text.split("\n").forEach((line, lineIndex) => {
     let first = true;
@@ -289,15 +290,21 @@ export function runsFor(ctx: DocContext, text: string, style: RunStyle = {}): Te
 }
 
 /** `items` as one line separated by "  ·  ", each kept left to right when it has no RTL letters. */
-export function contactRuns(ctx: DocContext, items: readonly string[], style: RunStyle): TextRun[] {
-  return items.flatMap((item, index) => [
-    ...(index > 0 ? runsFor(ctx, CONTACT_SEPARATOR, style) : []),
-    ...runsFor(ctx, item, { ...style, ltr: !hasRightToLeft(item) }),
-  ]);
+export function contactRuns(ctx: DocContext, items: readonly ContactItem[], style: RunStyle): (TextRun | ExternalHyperlink)[] {
+  return items.flatMap(({ text, href }, index) => {
+    const children = runsFor(ctx, text, { ...style, ltr: !hasRightToLeft(text) });
+    return [
+      ...(index > 0 ? runsFor(ctx, CONTACT_SEPARATOR, style) : []),
+      ...(href ? [new ExternalHyperlink({ link: href, children })] : children),
+    ];
+  });
 }
 
-/** The sidebar's fixed width in twips, panel padding included for a tinted sidebar. */
-export const sidebarWidth = (ctx: DocContext) => twipsIn(ctx.paper, SIDEBAR.width + (ctx.resolved.tintedSidebar ? 24 : 0));
+/** Horizontal padding on each side of the sidebar's panel. */
+export const sidebarPadding = ({ resolved }: DocContext) => resolved.darkSidebar ? 18 : resolved.tintedSidebar ? 12 : 0;
+
+/** The sidebar's fixed width in twips, including any panel padding. */
+export const sidebarWidth = (ctx: DocContext) => twipsIn(ctx.paper, ctx.resolved.sidebar.width + 2 * sidebarPadding(ctx));
 
 /** The gap between a sidebar and the main column in twips. */
-export const sidebarGap = (ctx: DocContext) => twipsIn(ctx.paper, SIDEBAR.gap);
+export const sidebarGap = (ctx: DocContext) => twipsIn(ctx.paper, ctx.resolved.sidebar.gap);

@@ -11,17 +11,18 @@ import {
   type FileChild,
 } from "docx";
 
-import type { PreparedResume } from "@/lib/document-prep";
 import { PhotoPosition } from "@/generated/prisma/enums";
 import { citationSpans } from "@/lib/citation";
 import type { ResumeContent } from "@/lib/resume-content";
 import { customKey, inSidebar, sectionHeading as resumeSectionHeading, shownSections } from "@/lib/resume-sections";
 import { skillLine } from "@/lib/skill-groups";
+import { largeNameSize, PAGE_WIDTH } from "@/lib/themes";
 import { unitsToPoints, unitsToTwips } from "./geometry";
 
 import { cell, columnTable, fixedTable, sideHeadingTable, type SideHeadingRow } from "./layout";
 import { BULLET_REFERENCE, bulletIndent } from "./numbering";
-import { photoImage, photoParagraph, photoWidth } from "./photo";
+import { photoBox, photoImage, photoParagraph } from "./photo";
+import type { PreparedResume } from "./prepare";
 import {
   bidi,
   contactRuns,
@@ -81,9 +82,14 @@ const sectionGap = (ctx: DocContext) => twipsIn(ctx.paper, 6);
  */
 const firstItemGap = (ctx: DocContext) => (ctx.resolved.sideHeadings ? 0 : sectionGap(ctx));
 
-function headerText(ctx: DocContext, prepared: PreparedResume, color: { name: string; headline: string; contact: string }): Paragraph[] {
+function headerText(ctx: DocContext, prepared: PreparedResume, color: { name: string; headline: string; contact: string }, nameRoom: number): Paragraph[] {
   const { content, resolved } = prepared;
   const alignment = resolved.centered ? AlignmentType.CENTER : undefined;
+  const { large, uppercase } = resolved.nameStyle;
+  const nameSize = large ? largeNameSize(content.name, nameRoom, uppercase) : resolved.name.size;
+  const words = content.name.split(/\s+/);
+  const name = large && words.length <= 3 ? words.join("\n") : content.name;
+  const tracking = large ? (uppercase ? -0.02 : -0.035) : -0.01;
   // The space below the headline. With a contact line in the header it is the
   // header's 4-unit flex gap plus the contact line's 4-unit margin. In a
   // sidebar layout the columns table follows the header's last line directly
@@ -99,13 +105,14 @@ function headerText(ctx: DocContext, prepared: PreparedResume, color: { name: st
     new Paragraph({
       alignment,
       bidirectional: bidi(ctx),
-      spacing: { before: 0, after: twipsIn(ctx.paper, 4), ...lineBox(ctx, resolved.name.size, 1.1) },
-      children: runsFor(ctx, content.name, {
+      spacing: { before: 0, after: twipsIn(ctx.paper, large && content.headline ? 10 : 4), ...lineBox(ctx, nameSize, large ? 0.94 : 1.1) },
+      children: runsFor(ctx, name, {
         role: "head",
-        weight: resolved.name.weight,
-        units: resolved.name.size,
+        weight: large ? 800 : resolved.name.weight,
+        units: nameSize,
         color: color.name,
-        characterSpacing: Math.round(-0.01 * unitsToPoints(resolved.name.size, ctx.paper) * 20),
+        allCaps: large && uppercase,
+        characterSpacing: Math.round(tracking * unitsToPoints(nameSize, ctx.paper) * 20),
       }),
     }),
   ];
@@ -143,24 +150,29 @@ async function headerBlocks(ctx: DocContext, prepared: PreparedResume): Promise<
   const colors = banner
     ? { name: resolved.onAccent, headline: resolved.onAccent, contact: resolved.onAccent }
     : { name: INK, headline: resolved.accent, contact: MUTED };
-  const width = banner ? textWidth(ctx) - 2 * twipsIn(ctx.paper, 24) : textWidth(ctx);
-  const image = await photoImage(ctx, content.photo, content.name, "header");
+  const bannerPadding = banner ? 24 : 0;
+  const width = textWidth(ctx) - 2 * twipsIn(ctx.paper, bannerPadding);
   const position = resolved.photo.position;
-  const text = headerText(ctx, prepared, colors);
+  const image = position === PhotoPosition.SIDEBAR ? null : await photoImage(ctx, content.photo, content.name, "header");
+  const beside = image !== null && (position === PhotoPosition.HEADER_START || position === PhotoPosition.HEADER_END);
+  const photo = photoBox(ctx, "header");
+  const headerGap = 20;
+  const nameRoom = PAGE_WIDTH - resolved.paddingStart - resolved.density.paddingX - 2 * bannerPadding - (beside ? photo.width + headerGap : 0);
+  const text = headerText(ctx, prepared, colors, nameRoom);
 
   let blocks: Block[];
   if (image && position === PhotoPosition.ABOVE_NAME) {
     blocks = [photoParagraph(ctx, image), ...text];
-  } else if (image && (position === PhotoPosition.HEADER_START || position === PhotoPosition.HEADER_END)) {
-    const gap = unitsToTwips(20, ctx.paper);
-    const photo = photoWidth(ctx, "header");
-    const photoCell = cell(photo, [new Paragraph({ spacing: { before: 0, after: 0 }, children: [image] })], {
+  } else if (image && beside) {
+    const gap = unitsToTwips(headerGap, ctx.paper);
+    const photoWidth = unitsToTwips(photo.width, ctx.paper);
+    const photoCell = cell(photoWidth, [new Paragraph({ spacing: { before: 0, after: 0 }, children: [image] })], {
       verticalAlign: VerticalAlign.CENTER,
     });
-    const textCell = cell(width - photo - gap, text, { verticalAlign: VerticalAlign.CENTER });
+    const textCell = cell(width - photoWidth - gap, text, { verticalAlign: VerticalAlign.CENTER });
     const gapCell = cell(gap, [new Paragraph({})]);
     const cells = position === PhotoPosition.HEADER_START ? [photoCell, gapCell, textCell] : [textCell, gapCell, photoCell];
-    const widths = position === PhotoPosition.HEADER_START ? [photo, gap, width - photo - gap] : [width - photo - gap, gap, photo];
+    const widths = position === PhotoPosition.HEADER_START ? [photoWidth, gap, width - photoWidth - gap] : [width - photoWidth - gap, gap, photoWidth];
     blocks = [fixedTable(ctx, [new TableRow({ children: cells })], widths)];
   } else {
     blocks = text;
@@ -190,7 +202,7 @@ async function headerBlocks(ctx: DocContext, prepared: PreparedResume): Promise<
   ];
 }
 
-type EntryHeadInput = { title: string; at?: string; dates: string };
+type EntryHeadInput = { title: string; at?: string; href?: string | null; dates: string };
 
 /** The date column's width in a timeline. */
 const dateColumn = (ctx: DocContext) => twipsIn(ctx.paper, ctx.resolved.split ? 78 : 108);
@@ -201,10 +213,13 @@ const timelineIndent = (ctx: DocContext) =>
 
 /** A title/company line with its dates, or a timeline date column before it. */
 function entryHead(ctx: DocContext, input: EntryHeadInput, width: number, before: number): Paragraph {
-  const { title, at, dates } = input;
+  const { title, at, href, dates } = input;
   const dateWidth = dateColumn(ctx);
   const titleRuns = runsFor(ctx, title, { weight: 600, color: INK });
-  const atRuns = at ? [...runsFor(ctx, title ? ", " : "", { weight: 400 }), ...runsFor(ctx, at, { weight: 400 })] : [];
+  const atRuns = at ? [
+    ...runsFor(ctx, title ? ", " : ""),
+    ...(href ? documentLink(ctx, at, href) : runsFor(ctx, at)),
+  ] : [];
   const dateRuns = dates ? runsFor(ctx, dates, muted(ctx)) : [];
   const tab = new TextRun({ children: [new Tab()] });
 
@@ -253,7 +268,7 @@ function bullets(ctx: DocContext, items: readonly string[]): Paragraph[] {
         bidirectional: bidi(ctx),
         indent,
         spacing: { before: index === 0 ? twipsIn(ctx.paper, 3) : 0, after: 0 },
-        children: runsFor(ctx, item, { units: BODY(ctx) }),
+        children: citationRuns(ctx, item),
       }),
   );
 }
@@ -311,6 +326,10 @@ function documentLink(ctx: DocContext, text: string, href: string | null): (Text
   return href ? [new ExternalHyperlink({ link: href, children })] : children;
 }
 
+function citationRuns(ctx: DocContext, text: string): TextRun[] {
+  return citationSpans(text).flatMap((span) => runsFor(ctx, span.text, { weight: span.bold ? 700 : 400, italic: span.italic }));
+}
+
 /** Custom sections use the same three formats as the preview. */
 function customSection(ctx: DocContext, section: ResumeContent["customSections"][number], width: number): Section {
   if (section.format === "INLINE") {
@@ -327,7 +346,7 @@ function customSection(ctx: DocContext, section: ResumeContent["customSections"]
         bidirectional: bidi(ctx),
         spacing: { before, after: 0 },
         children: [
-          ...citationSpans(item.title).flatMap((span) => runsFor(ctx, span.text, { weight: span.bold ? 700 : 400, italic: span.italic ?? false })),
+          ...citationRuns(ctx, item.title),
           ...(item.link ? [...runsFor(ctx, " "), ...documentLink(ctx, item.link, item.href)] : []),
         ],
       })];
@@ -348,7 +367,7 @@ function projectSections(ctx: DocContext, prepared: PreparedResume, width: numbe
   if (content.projects.length === 0) return [];
   const itemGap = twipsIn(ctx.paper, resolved.density.itemGap) + sectionGap(ctx);
   const projects = content.projects.map((project, index) => {
-    const blocks: Block[] = [entryHead(ctx, { title: project.name, at: project.link, dates: project.dates }, width, index === 0 ? firstItemGap(ctx) : itemGap)];
+    const blocks: Block[] = [entryHead(ctx, { title: project.name, at: project.link, href: project.href, dates: project.dates }, width, index === 0 ? firstItemGap(ctx) : itemGap)];
     blocks.push(...bullets(ctx, project.bullets));
     if (project.skills.length > 0) blocks.push(entrySkills(ctx, project.skills, labels.skills));
     return blocks;
@@ -381,12 +400,7 @@ function publicationSections(ctx: DocContext, prepared: PreparedResume): Section
   const { content, labels } = prepared;
   if (content.publications.length === 0) return [];
   const paragraphs = content.publications.map((entry, index) => {
-    const children: (TextRun | ExternalHyperlink)[] = citationSpans(entry.citation).flatMap((span) =>
-      runsFor(ctx, span.text, {
-        weight: span.bold ? 700 : 400,
-        italic: span.italic ?? false,
-      }),
-    );
+    const children: (TextRun | ExternalHyperlink)[] = citationRuns(ctx, entry.citation);
     if (entry.link) {
       children.push(...runsFor(ctx, " ", muted(ctx)));
       const linkStyle: RunStyle = { ...muted(ctx), italic: false };
@@ -450,7 +464,7 @@ function skillsSection(ctx: DocContext, prepared: PreparedResume): Section[] {
       bidirectional: bidi(ctx),
       spacing: { before: index === 0 ? firstItemGap(ctx) : twipsIn(ctx.paper, 3), after: 0 },
       children: [
-        ...(label ? runsFor(ctx, `${label}: `, { weight: 600, color: INK }) : []),
+        ...(label ? runsFor(ctx, `${label}: `, { weight: 600, color: ctx.textColor ?? INK }) : []),
         ...runsFor(ctx, text, { units: BODY(ctx) }),
       ],
     });
@@ -546,6 +560,9 @@ function sideHeadingRows(ctx: DocContext, sections: readonly Section[], gap: num
 export async function resumeChildren(ctx: DocContext, prepared: PreparedResume): Promise<FileChild[]> {
   const { content, resolved } = prepared;
   const width = bodyWidth(ctx);
+  const sidebarCtx = resolved.darkSidebar
+    ? { ...ctx, resolved: { ...resolved, accent: resolved.panelAccent }, textColor: "#f1ede6" }
+    : ctx;
   // Render only visible sections: constructing runs also registers fonts for embedding.
   const builders: Record<string, () => Section | undefined> = {
     summary: () => summarySections(ctx, prepared)[0],
@@ -556,10 +573,13 @@ export async function resumeChildren(ctx: DocContext, prepared: PreparedResume):
     certifications: () => certificationSections(ctx, prepared, width)[0],
     publications: () => publicationSections(ctx, prepared)[0],
     references: () => referenceSections(ctx, prepared, width)[0],
-    skills: () => skillsSection(ctx, prepared)[0],
-    languages: () => languagesSection(ctx, prepared)[0],
+    skills: () => skillsSection(sidebarCtx, prepared)[0],
+    languages: () => languagesSection(sidebarCtx, prepared)[0],
   };
-  for (const section of content.customSections) builders[customKey(section.id)] = () => customSection(ctx, section, width);
+  for (const section of content.customSections) {
+    const sectionCtx = section.format === "INLINE" ? sidebarCtx : ctx;
+    builders[customKey(section.id)] = () => customSection(sectionCtx, section, width);
+  }
   const sections = shownSections(prepared.sections, Object.keys(builders)).flatMap((key) => {
     const section = builders[key]();
     return section ? [{ ...section, key, title: resumeSectionHeading(prepared.sections, key, section.title) }] : [];
@@ -569,13 +589,13 @@ export async function resumeChildren(ctx: DocContext, prepared: PreparedResume):
 
   if (resolved.split) {
     const main = sections.filter((section) => !inSidebar(section.key, content.customSections));
-    const sidebar = [...contactSection(ctx, prepared), ...sections.filter((section) => inSidebar(section.key, content.customSections))];
+    const sidebar = [...contactSection(sidebarCtx, prepared), ...sections.filter((section) => inSidebar(section.key, content.customSections))];
     const gap = twipsIn(ctx.paper, resolved.density.gap);
     const photo = resolved.photo.position === PhotoPosition.SIDEBAR ? await photoImage(ctx, content.photo, content.name, "sidebar") : null;
     // A column's first section starts at the table top, where the photo and
     // the main column's first heading sit too; only a photo above the first
     // sidebar section keeps the gap between them.
-    const sidebarRows = sectionGroupRows(ctx, sidebar, gap, photo ? gap : 0);
+    const sidebarRows = sectionGroupRows(sidebarCtx, sidebar, gap, photo ? gap : 0);
     if (photo) {
       if (sidebarRows.length > 0) sidebarRows[0] = [photoParagraph(ctx, photo, 0), ...sidebarRows[0]];
       else sidebarRows.push([photoParagraph(ctx, photo, 0)]);
@@ -586,7 +606,6 @@ export async function resumeChildren(ctx: DocContext, prepared: PreparedResume):
         sidebar: sidebarRows,
         main: sectionRows(ctx, main, gap, 0),
         sidebarEnd: resolved.sidebarEnd,
-        tinted: resolved.tintedSidebar && sidebarRows.length > 0,
       }),
       tableEnd(ctx),
     ];

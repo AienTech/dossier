@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { demoProfile, demoResumeUnits } from "@/lib/demo-profile";
-import { prepareLetter, prepareResume } from "@/lib/document-prep";
 import { DEFAULT_SECTION_LAYOUT } from "@/lib/resume-sections";
 import { BUILT_IN_THEMES } from "@/lib/themes";
+
+import { prepareLetter, prepareResume } from "./prepare";
 
 const theme = (id: string) => BUILT_IN_THEMES.find((entry) => entry.id === id)!;
 const profile = demoProfile();
@@ -83,7 +84,7 @@ describe("prepareLetter", () => {
   it("resolves the frame from the profile and the letter's own parts", () => {
     const prepared = letter();
     expect(prepared.senderName).toBe(basics.name);
-    expect(prepared.contactLines[0]).toContain(basics.email);
+    expect(prepared.contactLines[0]).toContainEqual({ text: basics.email, href: `mailto:${basics.email}` });
     expect(prepared.date).toBe("28 September 2026");
     expect(prepared.recipient).toEqual(["Ledgerly · Hiring team", "Utrecht"]);
     expect(prepared.greeting).toBe("Dear Ledgerly team,");

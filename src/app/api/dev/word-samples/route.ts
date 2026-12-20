@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 
 import { Tone } from "@/generated/prisma/enums";
 import { demoLetterDate, demoLetterUnits, demoProfile } from "@/lib/demo-profile";
-import { prepareLetter, prepareResume } from "@/lib/document-prep";
+import { prepareLetter, prepareResume } from "@/lib/docx/prepare";
 import { renderLetterDocx, renderResumeDocx } from "@/lib/docx/render";
 import { contentDisposition } from "@/lib/file-name";
 import { renderPdf } from "@/lib/pdf/render";
@@ -49,6 +49,7 @@ export const GET = route(async (request) => {
       today,
       language: settings.resumeLanguage,
       includeReferences: settings.includeRefs,
+      entrySkills: settings.entrySkills,
       sections: settings.resumeSections,
     });
     files[`docx/${theme.id}.docx`] = await renderResumeDocx(prepared);
@@ -87,6 +88,7 @@ export const GET = route(async (request) => {
     today,
     language: settings.resumeLanguage,
     includeReferences: true,
+    entrySkills: settings.entrySkills,
   });
   files["docx/references-studio.docx"] = await renderResumeDocx(references);
   files["chromium/references-studio.pdf"] = await renderPdf(printThemePath(referencesTheme.id, "references", profileId));
@@ -108,6 +110,7 @@ export const GET = route(async (request) => {
         paper: settings.paper,
         language: settings.resumeLanguage,
         includeReferences: settings.includeRefs,
+        entrySkills: settings.resumeSections.entrySkills ?? settings.entrySkills,
         sections: settings.resumeSections,
         documents: BUILT_IN_THEMES.map((theme) => ({ theme: theme.id, name: theme.name, docx: `docx/${theme.id}.docx`, pdf: `chromium/${theme.id}.pdf` })),
         extras,

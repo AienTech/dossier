@@ -51,6 +51,6 @@ export function lineBoxTwips(lineHeight: number, points: number): number {
 }
 
 /** The width Word leaves for text on a page with the theme's margins. */
-export function contentWidthTwips(paper: PaperSize, paddingX: number): number {
-  return mmToTwips(PAPER_SIZES[paper].widthMm) - 2 * unitsToTwips(paddingX, paper);
+export function contentWidthTwips(paper: PaperSize, paddingStart: number, paddingEnd: number): number {
+  return mmToTwips(PAPER_SIZES[paper].widthMm) - unitsToTwips(paddingStart, paper) - unitsToTwips(paddingEnd, paper);
 }

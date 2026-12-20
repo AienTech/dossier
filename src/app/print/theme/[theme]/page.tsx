@@ -36,6 +36,7 @@ export default async function PrintThemeSamplePage({ params, searchParams }: Pag
         profile={profile}
         paper={settings.paper}
         includeReferences={settings.includeRefs}
+        entrySkills={settings.entrySkills}
         sections={settings.resumeSections}
         language={settings.resumeLanguage}
       />

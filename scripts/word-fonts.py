@@ -102,7 +102,19 @@ THEME_FONTS = [
         "key": "INTER",
         "family": "Inter",
         "stem": "inter/Inter",
-        "weights": [400, 500, 600, 700],
+        "weights": [400, 500, 600, 700, 800],
+    },
+    {
+        "key": "JOST",
+        "family": "Jost",
+        "stem": "jost/Jost",
+        "weights": [400, 500, 600, 700, 800],
+    },
+    {
+        "key": "ARCHIVO_WIDE",
+        "family": "Archivo Wide",
+        "stem": "archivo/ArchivoExpanded",
+        "weights": [400, 500, 600, 700, 800],
     },
     {
         "key": "MANROPE",
@@ -170,12 +182,12 @@ SCRIPT_FONTS = [
     },
 ]
 
-WEIGHT_SUFFIX = {400: "", 500: " Medium", 600: " SemiBold", 700: " Bold"}
+WEIGHT_SUFFIX = {400: "", 500: " Medium", 600: " SemiBold", 700: " Bold", 800: " ExtraBold"}
 
 # The current sources are already static instances (all non-weight axes at
 # their upstream defaults). Resolve every weight to the file the browser uses;
 # never restore variable sources or generate distinct text/display instances.
-STYLES = {400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold"}
+STYLES = {400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold", 800: "ExtraBold"}
 for spec in THEME_FONTS + SCRIPT_FONTS:
     stem = spec["stem"]
     spec["files"] = {

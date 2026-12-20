@@ -2,9 +2,9 @@ import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 
 import { demoProfile } from "@/lib/demo-profile";
-import { prepareLetter, prepareResume } from "@/lib/document-prep";
 import { BUILT_IN_THEMES } from "@/lib/themes";
 
+import { prepareLetter, prepareResume } from "./prepare";
 import { renderLetterDocx, renderResumeDocx } from "./render";
 
 // Every built-in theme and every layout setting goes through the same

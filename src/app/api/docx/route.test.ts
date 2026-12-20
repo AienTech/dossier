@@ -13,6 +13,7 @@ import { settingsFromRows } from "@/lib/settings";
 import { loadSettings } from "@/lib/settings-data";
 import { loadTheme } from "@/lib/theme-data";
 import { BUILT_IN_THEMES, resolveTheme, withoutSidebar } from "@/lib/themes";
+import type { ProfileData } from "@/lib/profile";
 
 import { GET } from "./route";
 
@@ -28,25 +29,28 @@ vi.mock("@/lib/settings-data", () => ({ loadSettings: vi.fn() }));
 vi.mock("@/lib/theme-data", () => ({ loadTheme: vi.fn(), THEME_FIELDS: {} }));
 vi.mock("@/lib/prisma", () => ({ prisma: { application: { findUnique: vi.fn() } } }));
 
-const profile = {
+const profile: ProfileData = {
   basics: {
     name: "Jane Doe",
     headline: "",
     email: "",
     phone: "",
     dob: "",
-    website: "",
+    links: [{ label: "Portfolio", url: "https://example.test/work" }],
     address: "",
     city: "",
     country: "",
-    linkedin: "",
     summary: "",
     showAge: false,
   },
   photo: null,
-  skills: [],
+  skills: [{ id: "s1", name: "Design", group: "" }, { id: "s2", name: "Research", group: "" }],
   languages: [],
-  experience: [],
+  experience: [{
+    id: "role1", role: "Designer", company: "Northwind", location: "", descriptor: "",
+    volunteering: false, bullets: "Work from profile", skillIds: ["s1", "s2"],
+    startYear: 2020, startMonth: null, endYear: null, endMonth: null, current: true,
+  }],
   projects: [],
   education: [],
   certifications: [],
@@ -55,7 +59,10 @@ const profile = {
   references: [{ id: "ref1", name: "Referee", relation: "Manager", company: "Northwind", email: "ref@example.test", phone: "" }],
   facts: [],
 };
-const units = [{ id: "summary", label: "Summary", text: "Hello" }];
+const units = [
+  { id: "summary", label: "Summary", text: "Hello" },
+  { id: "experience:role1", label: "Designer", text: "Saved work" },
+];
 const extracted = {
   title: null, company: null, role: null, location: null, mode: null,
   salary: null, deadline: null, requirements: [], language: null,
@@ -86,7 +93,7 @@ beforeEach(() => {
   vi.mocked(renderPdf).mockReset().mockResolvedValue(new TextEncoder().encode("%PDF /Type /Page "));
   vi.mocked(getSession).mockResolvedValue({ persistent: false, issuedAt: new Date(), expiresAt: new Date() });
   vi.mocked(loadProfileName).mockResolvedValue("Jane Doe");
-  vi.mocked(loadProfile).mockClear().mockResolvedValue(profile as never);
+  vi.mocked(loadProfile).mockClear().mockResolvedValue(profile);
   vi.mocked(loadSettings).mockResolvedValue(settingsFromRows([]));
   vi.mocked(profileIdOr).mockImplementation(async (id) => id || "profile1");
   vi.mocked(loadProfileSettings).mockResolvedValue(profileSettingsFrom({}));
@@ -108,9 +115,14 @@ describe("GET /api/docx", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([80, 75, 3, 4]));
     expect(renderPdf).not.toHaveBeenCalled();
+    expect(profileIdOr).toHaveBeenCalledWith(null);
+    expect(loadProfile).toHaveBeenCalledWith("profile1");
   });
 
   it("uses the selected profile and its own base resume settings", async () => {
+    vi.mocked(loadSettings).mockResolvedValue(settingsFromRows([
+      { key: "paper", value: "LETTER" }, { key: "entrySkills", value: "false" },
+    ]));
     vi.mocked(loadProfileSettings).mockResolvedValue(profileSettingsFrom({
       baseThemeId: "studio",
       resumeLanguage: "German",
@@ -120,7 +132,11 @@ describe("GET /api/docx", () => {
     expect(loadProfileSettings).toHaveBeenCalledWith("second-profile");
     expect(loadProfile).toHaveBeenCalledWith("second-profile");
     expect(loadTheme).toHaveBeenCalledWith("studio");
-    expect(renderResumeDocx).toHaveBeenCalledWith(expect.objectContaining({ lang: "de" }));
+    expect(renderResumeDocx).toHaveBeenCalledWith(expect.objectContaining({
+      lang: "de",
+      paper: "LETTER",
+      content: expect.objectContaining({ experience: [expect.objectContaining({ skills: [] })] }),
+    }));
   });
 
   it("downloads a tailored resume and cover letter, named for the application", async () => {
@@ -175,9 +191,21 @@ describe("GET /api/docx", () => {
     } as never);
     await get("?doc=resume&application=app1");
     expect(renderResumeDocx).toHaveBeenCalledWith(expect.objectContaining({
-      resolved: resolveTheme(theme, withoutSidebar(theme.layout) as never, 0),
+      resolved: resolveTheme(theme, withoutSidebar(theme.layout)),
     }));
   });
+
+  it.each([[null, true], [false, false], [true, true]] as const)(
+    "applies a theme's layout default only when the application choice is unset (%s)",
+    async (followThemeLayout, split) => {
+      const theme = BUILT_IN_THEMES.find(({ id }) => id === "spine")!;
+      vi.mocked(prisma.application.findUnique).mockResolvedValue({
+        ...application, followThemeLayout, documents: [{ kind: "RESUME", units, theme }],
+      } as never);
+      await get("?doc=resume&application=app1");
+      expect(vi.mocked(renderResumeDocx).mock.lastCall?.[0].resolved.split).toBe(split);
+    },
+  );
 
   it("passes base sections through and shares PDF's first fitting level", async () => {
     const sections = { order: ["skills", "summary"], off: ["education"], titles: { skills: "Expertise" } };
@@ -232,10 +260,20 @@ describe("GET /api/docx", () => {
   });
 
   it("uses application sections rather than base sections, including renamed and disabled sections", async () => {
-    const sections = { order: ["projects", "summary"], off: ["skills"], titles: { projects: "Selected work" } };
+    const sections = {
+      order: ["projects", "summary"], off: ["skills"], titles: { projects: "Selected work" },
+      links: "ADDRESS", entrySkills: true, skillsOf: { "experience:role1": ["s2"] },
+    };
+    vi.mocked(loadSettings).mockResolvedValue(settingsFromRows([{ key: "entrySkills", value: "false" }]));
     vi.mocked(prisma.application.findUnique).mockResolvedValue({ ...application, sections } as never);
     await get("?doc=resume&application=app1");
-    expect(renderResumeDocx).toHaveBeenCalledWith(expect.objectContaining({ sections }));
+    expect(renderResumeDocx).toHaveBeenCalledWith(expect.objectContaining({
+      sections,
+      content: expect.objectContaining({
+        contacts: [{ text: "example.test/work", href: "https://example.test/work" }],
+        experience: [expect.objectContaining({ bullets: ["Saved work"], skills: ["Research"] })],
+      }),
+    }));
   });
 
   it("falls back to base sections for an application without a valid layout", async () => {
@@ -271,6 +309,7 @@ describe("GET /api/docx", () => {
       paper: "LETTER",
       dateFormat: "NUMERIC",
       includeReferences: true,
+      entrySkills: false,
       followedBase: true,
     };
     const sent = {
@@ -288,19 +327,43 @@ describe("GET /api/docx", () => {
     expect(renderResumeDocx).toHaveBeenCalledWith(expect.objectContaining({
       paper: "LETTER",
       theme: frozenTheme,
-      resolved: resolveTheme(frozenTheme, withoutSidebar("SPLIT") as never, 0),
+      resolved: resolveTheme(frozenTheme, withoutSidebar("SPLIT")),
       sections: sent.sections,
-      content: expect.objectContaining({ name: "Sent Name", photo: livePhoto.src, references: [expect.objectContaining({ name: "Referee" })] }),
+      content: expect.objectContaining({
+        name: "Sent Name", photo: livePhoto.src, references: [expect.objectContaining({ name: "Referee" })],
+        experience: [expect.objectContaining({ bullets: ["Saved work"], skills: [] })],
+      }),
     }));
     expect((await get("?doc=letter&application=app1")).status).toBe(200);
     expect(renderLetterDocx).toHaveBeenCalledWith(expect.objectContaining({
       paper: "LETTER",
       theme: frozenTheme,
       senderName: "Sent Name",
-      contactLines: [["sent@example.test"]],
+      contactLines: [[
+        { text: "sent@example.test", href: "mailto:sent@example.test" },
+        { text: "example.test/work", href: "https://example.test/work" },
+      ]],
       date: "02-01-2025",
     }));
     expect({ sent, profile }).toEqual(before);
+  });
+
+  it("uses a saved sender link label and leaves removed letter parts out", async () => {
+    const sender = { id: "sender", label: "Sender", text: "Saved Sender\n[Work](example.test/work)" };
+    const paragraph = { id: "paragraph:1", label: "Paragraph", text: "Saved letter wording" };
+    const trimmed = ["date", "recipient", "greeting", "sign-off", "signature"].map((id, index) => ({
+      kind: "unit", index, unit: { id, label: id, text: "Removed text" },
+    }));
+    vi.mocked(prisma.application.findUnique).mockResolvedValue({
+      ...application, documents: [{ kind: "COVER_LETTER", theme: BUILT_IN_THEMES[0], units: [sender, paragraph], trimmed }],
+    } as never);
+    expect((await get("?doc=letter&application=app1")).status).toBe(200);
+    expect(renderLetterDocx).toHaveBeenCalledWith(expect.objectContaining({
+      senderName: "Saved Sender",
+      contactLines: [[{ text: "Work", href: "https://example.test/work", address: "example.test/work" }]],
+      paragraphs: [{ id: paragraph.id, text: paragraph.text }],
+      date: "", recipient: [], greeting: "", closing: "", signature: "",
+    }));
   });
 
   it("keeps a sent reference exclusion unless sections explicitly add references", async () => {

@@ -14,7 +14,7 @@ import {
 import { PAPER_SIZES } from "@/lib/themes";
 
 import { mmToTwips, unitsToTwips } from "./geometry";
-import { mixHex, sidebarGap, sidebarWidth, textWidth, type DocContext } from "./runs";
+import { INK, mixHex, sidebarGap, sidebarPadding, sidebarWidth, textWidth, type DocContext } from "./runs";
 
 // Word's page and table geometry. Layout tables carry no borders, no default
 // cell padding and fixed column widths, so a theme's sidebar is exactly as
@@ -24,14 +24,16 @@ import { mixHex, sidebarGap, sidebarWidth, textWidth, type DocContext } from "./
 export function pageProperties(ctx: DocContext): ISectionPropertiesOptions {
   const { widthMm, heightMm } = PAPER_SIZES[ctx.paper];
   const { paddingY, paddingX } = ctx.resolved.density;
+  const start = unitsToTwips(ctx.resolved.paddingStart, ctx.paper);
+  const end = unitsToTwips(paddingX, ctx.paper);
   return {
     page: {
       size: { width: mmToTwips(widthMm), height: mmToTwips(heightMm) },
       margin: {
         top: unitsToTwips(paddingY, ctx.paper),
         bottom: unitsToTwips(paddingY, ctx.paper),
-        left: unitsToTwips(paddingX, ctx.paper),
-        right: unitsToTwips(paddingX, ctx.paper),
+        left: ctx.dir === "rtl" ? end : start,
+        right: ctx.dir === "rtl" ? start : end,
       },
     },
   };
@@ -113,23 +115,19 @@ export function columnTable(
     sidebar: readonly ColumnRow[];
     main: readonly ColumnRow[];
     sidebarEnd: boolean;
-    tinted: boolean;
   },
 ): Table {
   const width = textWidth(ctx);
   const side = sidebarWidth(ctx);
   const gap = sidebarGap(ctx);
   const mainWidth = width - side - gap;
-  const shaded = input.tinted ? mixHex(ctx.resolved.accent, 0.07) : undefined;
+  const { darkSidebar, tintedSidebar } = ctx.resolved;
+  const fill = darkSidebar ? INK : tintedSidebar ? mixHex(ctx.resolved.accent, 0.07) : undefined;
+  const shaded = input.sidebar.length > 0 ? fill : undefined;
   // Pad the panel around its content; the cell now spans every page it reaches.
-  const margins: CellMargins = input.tinted
-    ? {
-        top: unitsToTwips(14, ctx.paper),
-        bottom: unitsToTwips(14, ctx.paper),
-        left: unitsToTwips(12, ctx.paper),
-        right: unitsToTwips(12, ctx.paper),
-      }
-    : ZERO_MARGINS;
+  const paddingY = unitsToTwips(darkSidebar ? 20 : 14, ctx.paper);
+  const paddingX = unitsToTwips(sidebarPadding(ctx), ctx.paper);
+  const margins: CellMargins = shaded ? { top: paddingY, bottom: paddingY, left: paddingX, right: paddingX } : ZERO_MARGINS;
 
   const sidebarCell = cell(side, input.sidebar.flat(), { shading: shaded, margins });
   const gapCell = cell(gap, [new Paragraph({})]);

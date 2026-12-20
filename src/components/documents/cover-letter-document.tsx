@@ -1,10 +1,14 @@
 import { Fragment } from "react";
 
+import { ThemeLayout, type DateFormat, type PaperSize, type Tone } from "@/generated/prisma/enums";
 import { SIGN_OFF_UNIT, type Unit } from "@/lib/application-data";
-import type { DateFormat, PaperSize, Tone } from "@/generated/prisma/enums";
-import { prepareLetter } from "@/lib/document-prep";
+import { cn } from "@/lib/cn";
+import { documentLabels } from "@/lib/document-labels";
+import { documentLanguage } from "@/lib/document-language";
+import { contactFromText, defaultFrame, isFrameUnit, withFrame, withoutLeftOut, type FrameUnitId } from "@/lib/letter-frame";
 import type { Basics } from "@/lib/profile";
-import type { ThemeData } from "@/lib/themes";
+import { resolveTheme, type ThemeData } from "@/lib/themes";
+import { TONES } from "@/lib/tones";
 
 import { ContactLine, DocumentPage, plainUnit, type UnitRenderer } from "./document-page";
 import styles from "./document.module.css";
@@ -28,12 +32,24 @@ type CoverLetterDocumentProps = {
   language?: string | null;
   /** Draws each part; the preview's adds editing (E8-3). */
   renderUnit?: UnitRenderer;
+  /** The parts left out by hand (E36-8), which aren't drawn, from the profile or otherwise. */
+  leftOut?: readonly string[];
 };
+
+/** The contact items in a typed contact line ("a · b · c"); a link written as "[GitHub](github.com/name)" shows as what it's called (E36-2). */
+const contactsIn = (line: string) =>
+  line
+    .split(/\s+·\s+/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map(contactFromText);
 
 /**
  * A cover letter (APP-10) in the theme's fonts, colours and spacing, always
  * in a single column: sender, date, recipient, greeting, paragraphs, sign-off
- * and the name under it. Every part is a unit (E8-11); a letter written
+ * and the name under it. Of a theme's bolder looks (E35-11) it takes the
+ * page colour, the edge bar and the name's style, and stays calm otherwise:
+ * no photo, glow, quote mark or vertical word. Every part is a unit (E8-11); a letter written
  * before that shows the parts it lacks as letters always had them.
  */
 export function CoverLetterDocument({
@@ -49,41 +65,57 @@ export function CoverLetterDocument({
   signOff,
   language,
   renderUnit = plainUnit,
+  leftOut = [],
 }: CoverLetterDocumentProps) {
-  const letter = prepareLetter({ theme, paper, basics, units, company, location, tone, date, dateFormat, signOff, language });
+  const resolved = resolveTheme(theme, ThemeLayout.SINGLE);
+  const parts = withFrame(units, withoutLeftOut(defaultFrame({ basics, company, location, date, dateFormat, labels: documentLabels(language) }), leftOut));
+  const text = (id: FrameUnitId) => parts.find((unit) => unit.id === id)?.text.trim() ?? "";
+  /** Whether the letter has the part: every one unless it was left out. */
+  const has = (id: string) => (id === SIGN_OFF_UNIT ? !leftOut.includes(id) : parts.some((unit) => unit.id === id));
+  const paragraphs = parts.filter((unit) => !isFrameUnit(unit.id) && unit.id !== SIGN_OFF_UNIT);
+  const closing = signOff ?? parts.find((unit) => unit.id === SIGN_OFF_UNIT)?.text.trim() ?? TONES[tone].signOff;
+  const [name = "", ...contactLines] = text("sender").split("\n");
+  const { lang, dir } = documentLanguage(language, paragraphs.map((unit) => unit.text).join(" "));
 
   return (
-    <DocumentPage theme={letter.resolved} paper={paper} lang={letter.lang} dir={letter.dir} label="Cover letter" className={styles.letter}>
-      {renderUnit({
-        id: "sender",
-        className: styles.sender,
-        children: (
-          <>
-            <p className={styles.senderName}>{letter.senderName}</p>
-            {letter.contactLines.map((items, index) => (
-              <ContactLine key={index} items={items} />
-            ))}
-          </>
-        ),
-      })}
-      {renderUnit({ id: "date", className: styles.letterDate, children: letter.date })}
-      {renderUnit({
-        id: "recipient",
-        className: styles.recipient,
-        children: letter.recipient.map((line, index) => (
-          <p key={index}>{line}</p>
-        )),
-      })}
-      {renderUnit({ id: "greeting", className: styles.greeting, children: letter.greeting })}
+    <DocumentPage theme={resolved} paper={paper} lang={lang} dir={dir} label="Cover letter" className={styles.letter}>
+      {has("sender") &&
+        renderUnit({
+          id: "sender",
+          className: styles.sender,
+          children: (
+            <>
+              <p className={cn(styles.senderName, resolved.nameStyle.large && styles.senderNameLarge, resolved.nameStyle.large && resolved.nameStyle.uppercase && styles.senderNameCaps)}>{name.trim()}</p>
+              {contactLines.map((line, index) => contactsIn(line).length > 0 && <ContactLine key={index} items={contactsIn(line)} />)}
+            </>
+          ),
+        })}
+      {has("date") && renderUnit({ id: "date", className: styles.letterDate, children: text("date") })}
+      {has("recipient") &&
+        renderUnit({
+          id: "recipient",
+          className: styles.recipient,
+          children: text("recipient")
+            .split("\n")
+            .map((line, index) => line.trim() && <p key={index}>{line.trim()}</p>),
+        })}
+      {has("greeting") && renderUnit({ id: "greeting", className: styles.greeting, children: text("greeting") })}
       <div className={styles.paragraphs}>
-        {letter.paragraphs.map((unit) => (
-          <Fragment key={unit.id}>{renderUnit({ id: unit.id, className: styles.paragraph, children: unit.text })}</Fragment>
-        ))}
+        {paragraphs.map(
+          (unit) =>
+            unit.text.trim() && (
+              <Fragment key={unit.id}>
+                {renderUnit({ id: unit.id, className: styles.paragraph, children: unit.text.trim() })}
+              </Fragment>
+            ),
+        )}
       </div>
-      <div className={styles.signOff}>
-        {renderUnit({ id: SIGN_OFF_UNIT, children: letter.closing })}
-        {renderUnit({ id: "signature", children: letter.signature })}
-      </div>
+      {(has(SIGN_OFF_UNIT) || has("signature")) && (
+        <div className={styles.signOff}>
+          {has(SIGN_OFF_UNIT) && renderUnit({ id: SIGN_OFF_UNIT, children: closing })}
+          {has("signature") && renderUnit({ id: "signature", children: text("signature") })}
+        </div>
+      )}
     </DocumentPage>
   );
 }

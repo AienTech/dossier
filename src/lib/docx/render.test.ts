@@ -4,14 +4,14 @@ import { describe, expect, it } from "vitest";
 
 import { DateFormat, LanguageLevel, PaperSize, ThemeLayout, Tone } from "@/generated/prisma/enums";
 import type { Unit } from "@/lib/application-data";
-import { prepareLetter, prepareResume } from "@/lib/document-prep";
-import { mixHex } from "@/lib/docx/runs";
 import type { Basics, ProfileData } from "@/lib/profile";
 import { BUILT_IN_SECTIONS, customKey } from "@/lib/resume-sections";
 import { BUILT_IN_THEMES, DENSITIES, unitsToMm } from "@/lib/themes";
 
 import { unitsToHalfPoints, unitsToPoints, unitsToTwips } from "./geometry";
+import { prepareLetter, prepareResume } from "./prepare";
 import { renderLetterDocx, renderResumeDocx } from "./render";
+import { mixHex } from "./runs";
 
 // Synthetic documents only. The tests read the OOXML package itself: names,
 // relationships, real numbering, embedded font parts and escaped user text.
@@ -28,11 +28,10 @@ const basics: Basics = {
   email: "test@example.com",
   phone: "+31 6 0000 0000",
   dob: "",
-  website: "test.example",
+  links: [{ label: "Portfolio", url: "https://test.example" }],
   address: "",
   city: "Amsterdam",
   country: "Netherlands",
-  linkedin: "",
   summary: "Designs calm interfaces with <care> and an ampersand & a pipe |.",
   showAge: false,
 };
@@ -308,6 +307,9 @@ describe("renderResumeDocx", () => {
 
     expect(relationships).toContain("relationships/hyperlink");
     expect(relationships).toContain("https://example.com/paper");
+    expect(relationships).toContain("https://github.com/test/tidewater");
+    expect(relationships).toContain("https://test.example");
+    expect(plain(document)).toContain("Portfolio");
     // The visible text is the shortened link; the relationship holds the URL.
     expect(plain(document)).toContain("example.com/paper");
   });
@@ -521,6 +523,20 @@ describe("renderResumeDocx", () => {
 });
 
 describe("photos and scripts", () => {
+  it("uses the large Halo portrait size and masks only its upper corners", async () => {
+    const prepared = prepareResume({ theme: theme("halo"), profile: photoProfile(PHOTO), paper: PaperSize.A4 });
+    const files = unzip(await renderResumeDocx(prepared));
+    const media = Object.keys(files).find((name) => name.startsWith("word/media/"))!;
+    const document = xml(files, "word/document.xml");
+    const { data, info } = await sharp(files[media]).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    expect(info.height).toBeGreaterThan(info.width);
+    expect(data[3]).toBe(0);
+    expect(data[((info.height - 1) * info.width) * 4 + 3]).toBe(255);
+    expect(document).toContain("Inter ExtraBold");
+    expect(document).toContain("<w:caps/>");
+    expect(document).toContain("<w:br/>");
+  });
+
   it("bakes the circle and rounded shapes into the PNG's alpha channel", async () => {
     for (const id of ["classic", "modern", "signal"] as const) {
       const prepared = prepareResume({ theme: theme(id), profile: photoProfile(PHOTO), paper: PaperSize.A4 });

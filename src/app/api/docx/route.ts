@@ -1,22 +1,22 @@
 import { NextResponse } from "next/server";
 
-import { DocumentKind, type ThemeLayout } from "@/generated/prisma/enums";
+import { DocumentKind } from "@/generated/prisma/enums";
 import { loadDocuments } from "@/lib/application-documents";
-import { prepareLetter, prepareResume } from "@/lib/document-prep";
 import { docxDownload } from "@/lib/docx/download";
+import { prepareLetter, prepareResume } from "@/lib/docx/prepare";
 import { renderLetterDocx, renderResumeDocx } from "@/lib/docx/render";
 import { resolveFileName } from "@/lib/file-name";
+import { leftOutOf } from "@/lib/letter-frame";
 import { renderBaseResumePdf } from "@/lib/pdf/base-resume";
 import { loadProfile, loadProfileName } from "@/lib/profile-data";
 import { loadProfileSettings, profileIdOr } from "@/lib/profiles";
 import { loadSettings } from "@/lib/settings-data";
 import { loadTheme } from "@/lib/theme-data";
-import { BUILT_IN_THEMES, withoutSidebar } from "@/lib/themes";
+import { BUILT_IN_THEMES, followsLayout, withoutSidebar } from "@/lib/themes";
 import { route } from "@/lib/route";
 
-// Editable Word downloads (docs/word-export.md): the same prepared
-// documents the PDF prints, drawn by the native DOCX renderer instead of
-// Chromium. The file goes straight to the browser without a download cache.
+// Editable Word downloads (docs/word-export.md), drawn from the same
+// document data as the PDF. The file goes straight to the browser.
 
 /** The documents an application can download, by their `doc=` value. */
 const TAILORED = { resume: DocumentKind.RESUME, letter: DocumentKind.COVER_LETTER } as const;
@@ -49,6 +49,7 @@ export const GET = route(async (request) => {
       paper: settings.paper,
       language: own.resumeLanguage,
       includeReferences: settings.includeRefs,
+      entrySkills: settings.entrySkills,
       sections: own.resumeSections,
       fit,
     });
@@ -72,13 +73,13 @@ export const GET = route(async (request) => {
     }
     throw error;
   }
-  const { application, profile, settings: documentSettings, resume, letter, includeReferences, sections, letterDate } = loaded;
+  const { application, profile, settings: documentSettings, resume, letter, includeReferences, entrySkills, sections, letterDate } = loaded;
   const document = doc === "resume" ? resume : letter;
   if (!document) {
     return notFound(doc === "resume" ? "This application has no tailored resume." : "This application has no cover letter.");
   }
 
-  const { theme, units } = document;
+  const { theme, units, trimmed } = document;
   const fileName = resolveFileName(
     settings.fileNamePattern,
     { name, company: application.company, role: application.role, doc: TAILORED[doc], date },
@@ -97,6 +98,7 @@ export const GET = route(async (request) => {
       date: letterDate,
       dateFormat: documentSettings.dateFormat,
       language: application.language,
+      leftOut: leftOutOf(trimmed),
     });
     return docxDownload(await renderLetterDocx(prepared), fileName);
   }
@@ -106,10 +108,11 @@ export const GET = route(async (request) => {
     profile,
     paper: documentSettings.paper,
     units,
-    layout: (application.followThemeLayout ? undefined : withoutSidebar(theme.layout)) as ThemeLayout | undefined,
+    layout: followsLayout(application.followThemeLayout, theme) ? undefined : withoutSidebar(theme.layout),
     showPhoto: application.showPhoto,
     language: application.language,
     includeReferences,
+    entrySkills,
     sections,
     fit: 0,
   });

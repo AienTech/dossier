@@ -2,19 +2,17 @@ import { ThemeLayout, type DateFormat, type PaperSize, type Tone } from "@/gener
 import { SIGN_OFF_UNIT, type Unit } from "@/lib/application-data";
 import { documentLabels, type DocumentLabels } from "@/lib/document-labels";
 import { documentLanguage } from "@/lib/document-language";
-import { defaultFrame, isFrameUnit, withFrame, type FrameUnitId } from "@/lib/letter-frame";
+import { contactFromText, defaultFrame, isFrameUnit, withFrame, withoutLeftOut, type FrameUnitId } from "@/lib/letter-frame";
 import type { Basics, ProfileData } from "@/lib/profile";
-import { resumeContent, type ResumeContent, type ResumeOptions } from "@/lib/resume-content";
-import { DEFAULT_SECTION_LAYOUT, type SectionLayout } from "@/lib/resume-sections";
+import { resumeContent, type ContactItem, type ResumeContent, type ResumeOptions } from "@/lib/resume-content";
+import { DEFAULT_SECTION_LAYOUT, linksAs, type SectionLayout } from "@/lib/resume-sections";
 import { resolveTheme, type ResolvedTheme, type ThemeData } from "@/lib/themes";
 import { TONES } from "@/lib/tones";
 
-// What a document shows, worked out once for every renderer: the preview and
-// the PDF draw it as React, the Word export draws it as DOCX. Nothing here
-// touches the database or React, so synthetic fixtures can test it.
+// Prepare Word's content using the same resume and letter data as the preview.
 
 /** Enough of a resume's own words to tell its script and direction. */
-export function resumeSample(content: ResumeContent): string {
+function resumeSample(content: ResumeContent): string {
   return [
     content.name,
     content.headline,
@@ -25,7 +23,7 @@ export function resumeSample(content: ResumeContent): string {
   ].join(" ");
 }
 
-export type ResumeInput = ResumeOptions & {
+export type ResumeInput = Omit<ResumeOptions, "links" | "skillsOf"> & {
   theme: ThemeData;
   profile: ProfileData;
   paper: PaperSize;
@@ -47,22 +45,28 @@ export type PreparedResume = {
   dir: "ltr" | "rtl";
 };
 
-/** The resume as both renderers need it. */
+/** The resume's content and effective settings for the Word renderer. */
 export function prepareResume(input: ResumeInput): PreparedResume {
   const { theme, profile, paper, layout, language, sections = DEFAULT_SECTION_LAYOUT, fit = 0, ...options } = input;
   const resolved = resolveTheme(theme, layout, fit);
   const labels = documentLabels(language);
-  const content = resumeContent(profile, options, labels);
+  const content = resumeContent(profile, {
+    ...options,
+    links: linksAs(sections),
+    entrySkills: sections.entrySkills ?? options.entrySkills,
+    skillsOf: sections.skillsOf,
+  }, labels);
   const { lang, dir } = documentLanguage(language, resumeSample(content));
   return { theme, resolved, paper, labels, content, sections, lang, dir };
 }
 
 /** The contact items in a typed contact line ("a · b · c"). */
-export const contactsIn = (line: string): string[] =>
+const contactsIn = (line: string): ContactItem[] =>
   line
     .split(/\s+·\s+/)
     .map((item) => item.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .map(contactFromText);
 
 export type LetterInput = {
   theme: ThemeData;
@@ -81,6 +85,8 @@ export type LetterInput = {
   signOff?: string;
   /** The language it's written in (SET-7); without one, it's read from the text. */
   language?: string | null;
+  /** Removed parts must not be reconstructed from the old letter defaults. */
+  leftOut?: readonly string[];
 };
 
 export type PreparedLetter = {
@@ -92,7 +98,7 @@ export type PreparedLetter = {
   dir: "ltr" | "rtl";
   senderName: string;
   /** One entry per contact line; each is the items between " · ". */
-  contactLines: string[][];
+  contactLines: ContactItem[][];
   date: string;
   recipient: string[];
   greeting: string;
@@ -108,13 +114,15 @@ export type PreparedLetter = {
  * shows the parts it lacks as letters always had them.
  */
 export function prepareLetter(input: LetterInput): PreparedLetter {
-  const { theme, paper, basics, units, company, location, tone, date, dateFormat, signOff, language } = input;
+  const { theme, paper, basics, units, company, location, tone, date, dateFormat, signOff, language, leftOut = [] } = input;
   const resolved = resolveTheme(theme, ThemeLayout.SINGLE);
   const labels = documentLabels(language);
-  const parts = withFrame(units, defaultFrame({ basics, company, location, date, dateFormat, labels }));
+  const parts = withFrame(units, withoutLeftOut(defaultFrame({ basics, company, location, date, dateFormat, labels }), leftOut));
   const text = (id: FrameUnitId) => parts.find((unit) => unit.id === id)?.text.trim() ?? "";
   const paragraphs = parts.filter((unit) => !isFrameUnit(unit.id) && unit.id !== SIGN_OFF_UNIT);
-  const closing = signOff ?? parts.find((unit) => unit.id === SIGN_OFF_UNIT)?.text.trim() ?? TONES[tone].signOff;
+  const closing = leftOut.includes(SIGN_OFF_UNIT)
+    ? ""
+    : signOff ?? parts.find((unit) => unit.id === SIGN_OFF_UNIT)?.text.trim() ?? TONES[tone].signOff;
   const [name = "", ...contactLines] = text("sender").split("\n");
   const { lang, dir } = documentLanguage(language, paragraphs.map((unit) => unit.text).join(" "));
 

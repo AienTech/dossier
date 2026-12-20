@@ -1,9 +1,9 @@
 import { Paragraph, TableRow, type FileChild } from "docx";
 
+import { unitsToPoints } from "./geometry";
 import { cell, fixedTable } from "./layout";
+import type { PreparedLetter } from "./prepare";
 import { contactRuns, INK, lineBox, MUTED, runsFor, textWidth, twipsIn, type DocContext } from "./runs";
-
-import type { PreparedLetter } from "@/lib/document-prep";
 
 // A cover letter: always one column, whatever the resume theme's layout. The
 // theme still supplies the faces, accent, banner and density; the fixed gaps
@@ -38,6 +38,8 @@ function senderBlocks(ctx: DocContext, prepared: PreparedLetter): FileChild[] {
   const banner = ctx.resolved.banner;
   const ink = banner ? ctx.resolved.onAccent : INK;
   const muted = banner ? ctx.resolved.onAccent : MUTED;
+  const { large, uppercase } = ctx.resolved.nameStyle;
+  const nameSize = large ? 34 : 20;
   // The banner's table is followed by the date's own 30-unit gap; without one,
   // the sender's last line carries the CSS margin-bottom instead.
   const bottom = banner ? 0 : twipsIn(ctx.paper, 30);
@@ -45,11 +47,13 @@ function senderBlocks(ctx: DocContext, prepared: PreparedLetter): FileChild[] {
     ? [
         new Paragraph({
           bidirectional: ctx.dir === "rtl" || undefined,
-          spacing: { before: 0, after: prepared.contactLines.length === 0 ? bottom : 0, ...lineBox(ctx, 20, 1.2) },
+          spacing: { before: 0, after: prepared.contactLines.length === 0 ? bottom : 0, ...lineBox(ctx, nameSize, large ? 1 : 1.2) },
           children: runsFor(ctx, prepared.senderName, {
             role: "head",
-            weight: ctx.resolved.name.weight,
-            units: 20,
+            weight: large ? 800 : ctx.resolved.name.weight,
+            units: nameSize,
+            allCaps: large && uppercase,
+            characterSpacing: large ? Math.round((uppercase ? -0.01 : -0.03) * unitsToPoints(nameSize, ctx.paper) * 20) : undefined,
             color: ink,
           }),
         }),
@@ -67,7 +71,7 @@ function senderBlocks(ctx: DocContext, prepared: PreparedLetter): FileChild[] {
   );
   const lines = [...name, ...contacts];
 
-  if (!banner) return lines;
+  if (!banner || lines.length === 0) return lines;
   return [
     fixedTable(
       ctx,
@@ -96,7 +100,7 @@ export function letterChildren(ctx: DocContext, prepared: PreparedLetter): FileC
   const children: FileChild[] = senderBlocks(ctx, prepared);
   // A banner is a table, which carries no spacing of its own, so the sender's
   // bottom gap moves to whichever part starts the rest of the letter.
-  let beforeNext = ctx.resolved.banner ? twipsIn(ctx.paper, 30) : 0;
+  let beforeNext = ctx.resolved.banner && children.length > 0 ? twipsIn(ctx.paper, 30) : 0;
   const takeBefore = () => {
     const before = beforeNext;
     beforeNext = 0;
@@ -124,16 +128,16 @@ export function letterChildren(ctx: DocContext, prepared: PreparedLetter): FileC
       paragraph(
         ctx,
         runsFor(ctx, unit.text, { units: body(ctx) }),
-        0,
+        index === 0 ? takeBefore() : 0,
         index === prepared.paragraphs.length - 1 ? 0 : twipsIn(ctx.paper, 14),
       ),
     );
   });
   if (prepared.closing) {
-    children.push(paragraph(ctx, runsFor(ctx, prepared.closing, { units: body(ctx) }), twipsIn(ctx.paper, 26), twipsIn(ctx.paper, 4), true));
+    children.push(paragraph(ctx, runsFor(ctx, prepared.closing, { units: body(ctx) }), twipsIn(ctx.paper, 26) + takeBefore(), twipsIn(ctx.paper, 4), true));
   }
   if (prepared.signature) {
-    children.push(paragraph(ctx, runsFor(ctx, prepared.signature, { weight: 600, color: INK, units: body(ctx) }), 0, 0));
+    children.push(paragraph(ctx, runsFor(ctx, prepared.signature, { weight: 600, color: INK, units: body(ctx) }), prepared.closing ? 0 : twipsIn(ctx.paper, 26) + takeBefore(), 0));
   }
   return children;
 }

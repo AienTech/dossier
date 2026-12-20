@@ -10,6 +10,7 @@ import { loadProfileSettings, profileIdOr } from "@/lib/profiles";
 import { profileSettingsFrom } from "@/lib/profile-settings";
 import { loadSettings } from "@/lib/settings-data";
 import { DEFAULT_SECTION_LAYOUT } from "@/lib/resume-sections";
+import { settingsFromRows } from "@/lib/settings";
 import { BUILT_IN_THEMES } from "@/lib/themes";
 
 import { GET } from "./route";
@@ -31,11 +32,10 @@ const profile = {
     email: "",
     phone: "",
     dob: "",
-    website: "",
+    links: [],
     address: "",
     city: "",
     country: "",
-    linkedin: "",
     summary: "",
     showAge: false,
   },
@@ -64,13 +64,7 @@ describe("GET /api/dev/word-samples", () => {
       resumeLanguage: "English",
       resumeSections: JSON.stringify({ ...DEFAULT_SECTION_LAYOUT, off: ["skills"], titles: { summary: "About me" } }),
     }));
-    vi.mocked(loadSettings).mockResolvedValue({
-      paper: "A4",
-      resumeLanguage: "English",
-      includeRefs: false,
-      dateFormat: "DAY_MONTH_YEAR",
-      resumeSections: { ...DEFAULT_SECTION_LAYOUT, off: ["skills"], titles: { summary: "About me" } },
-    } as never);
+    vi.mocked(loadSettings).mockResolvedValue(settingsFromRows([{ key: "entrySkills", value: "false" }]));
   });
 
   it("zips a Word file and a Chromium PDF for every built-in theme", async () => {
@@ -95,6 +89,7 @@ describe("GET /api/dev/word-samples", () => {
     expect(strFromU8(files["docx-to-pdf.ps1"])).toContain("ExportAsFixedFormat");
     const manifest = JSON.parse(strFromU8(files["manifest.json"]));
     expect(manifest.paper).toBe("A4");
+    expect(manifest.entrySkills).toBe(false);
     expect(manifest.documents.map((entry: { theme: string }) => entry.theme)).toEqual(BUILT_IN_THEMES.map((theme) => theme.id));
     expect(manifest.extras.map((entry: { docx: string }) => entry.docx)).toEqual([
       "docx/letter-editorial.docx",
@@ -106,6 +101,8 @@ describe("GET /api/dev/word-samples", () => {
     expect(renderResumeDocx).toHaveBeenNthCalledWith(1, expect.objectContaining({
       sections: expect.objectContaining({ off: ["skills"], titles: { summary: "About me" } }),
     }));
+    const references = vi.mocked(renderResumeDocx).mock.lastCall?.[0].content;
+    expect(references?.experience.every(({ skills }) => skills.length === 0)).toBe(true);
     expect(renderPdf).toHaveBeenCalledTimes(BUILT_IN_THEMES.length + 3);
     expect(vi.mocked(renderPdf).mock.calls[0][0]).toMatch(/^\/print\/theme\//);
     expect(vi.mocked(renderPdf).mock.calls.map(([url]) => url)).toEqual(

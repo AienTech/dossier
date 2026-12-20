@@ -3,12 +3,11 @@ import "server-only";
 import { Document, Packer, type FileChild, type INumberingOptions } from "docx";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
-import type { PreparedLetter, PreparedResume } from "@/lib/document-prep";
-
 import { embedFonts } from "./embed";
 import { pageProperties } from "./layout";
 import { letterChildren } from "./letter";
 import { bulletNumbering } from "./numbering";
+import type { PreparedLetter, PreparedResume } from "./prepare";
 import { resumeChildren } from "./resume";
 import { createContext, type DocContext } from "./runs";
 import { documentStyles } from "./styles";

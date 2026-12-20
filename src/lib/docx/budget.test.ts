@@ -2,7 +2,7 @@ import { Unzip } from "fflate";
 import { describe, expect, it } from "vitest";
 
 import { demoProfile } from "@/lib/demo-profile";
-import { prepareLetter, prepareResume } from "@/lib/document-prep";
+import { prepareLetter, prepareResume } from "./prepare";
 import { BUILT_IN_THEMES } from "@/lib/themes";
 
 import { renderLetterDocx, renderResumeDocx } from "./render";

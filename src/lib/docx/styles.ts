@@ -62,7 +62,7 @@ export function sectionHeading(ctx: DocContext, title: string): Paragraph {
   const { heading } = ctx.resolved;
   const accent = hex(ctx.resolved.accent);
   const rule = heading.rule
-    ? { bottom: { style: BorderStyle.SINGLE, color: accent, size: 8, space: unitsToPoints(heading.padding, ctx.paper) } }
+    ? { bottom: { style: BorderStyle.SINGLE, color: accent, size: heading.marker === "bold" ? 16 : 8, space: unitsToPoints(heading.padding, ctx.paper) } }
     : undefined;
   const barBorder = {
     style: BorderStyle.SINGLE,

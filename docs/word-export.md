@@ -29,6 +29,10 @@ rendering in Word for Mac, web/mobile Word, LibreOffice or Google Docs.
   labelled PDF preview; the Word export menu explains the pagination caveat.
 - Layout tables preserve sidebars, side headings and timeline layouts.
   Long tables may paginate differently from the PDF's independent columns.
+- Poster, Halo, Spine and Sorbet use their larger typography, photo shapes
+  and column geometry in Word. Page decorations (such as fades, edge bars
+  and the offset photo disc) are omitted, and language levels are editable
+  text. A dark sidebar fills its Word table cell.
 - Circle and rounded-square photos are masked locally with `sharp`. If the
   image cannot be processed, export falls back to a rectangular crop. WebP
   photos are converted to PNG for every shape; unconvertible WebP is omitted.
@@ -37,8 +41,8 @@ rendering in Word for Mac, web/mobile Word, LibreOffice or Google Docs.
 
 ## Implementation and fonts
 
-`src/lib/document-prep.ts` shares plain content preparation between the React
-and native TypeScript DOCX renderers. `src/lib/docx/` uses pinned `docx@9.15.1`
+`src/lib/docx/prepare.ts` uses the same resume content and cover letter
+frame helpers as the PDF and preview. `src/lib/docx/` uses pinned `docx@9.15.1`
 (MIT); it does not convert HTML or PDF, upload data, or call an AI service.
 `GET /api/docx?doc=base`, `?doc=resume&application={id}` and
 `?doc=letter&application={id}` require the existing session and same-origin

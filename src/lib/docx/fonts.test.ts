@@ -78,6 +78,10 @@ describe("Word font manifest", () => {
     expect(wordFont({ key: "GEIST", weight: 600 }).bold).toBe(false);
   });
 
+  it.each(["INTER", "JOST", "ARCHIVO_WIDE"])("uses a real extra-bold face for %s", (key) => {
+    expect(resolveFace({ key, weight: 800 })).toMatchObject({ face: { weight: 800 }, syntheticBold: false });
+  });
+
   it("uses the static source's default axes", () => {
     expect(resolveFace({ key: "NEWSREADER", weight: 500 }).face.optical).toBe("text");
   });
