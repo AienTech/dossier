@@ -7,6 +7,7 @@ import { embedFonts } from "./embed";
 import { pageProperties } from "./layout";
 import { letterChildren } from "./letter";
 import { bulletNumbering } from "./numbering";
+import { pageArtwork } from "./page-artwork";
 import type { PreparedLetter, PreparedResume } from "./prepare";
 import { resumeChildren } from "./resume";
 import { createContext, type DocContext } from "./runs";
@@ -39,6 +40,7 @@ function keepEmbeddedFonts(zip: Uint8Array): Uint8Array {
 
 /** A packed document with its fonts embedded and the save flags set. */
 async function pack(ctx: DocContext, children: FileChild[], title: string, numbering?: INumberingOptions): Promise<Uint8Array> {
+  const headers = await pageArtwork(ctx, title === "Resume");
   const document = new Document({
     title,
     creator: "Dossier",
@@ -46,7 +48,7 @@ async function pack(ctx: DocContext, children: FileChild[], title: string, numbe
     styles: documentStyles(ctx),
     numbering,
     fonts: await embedFonts(ctx.fonts.faces()),
-    sections: [{ properties: pageProperties(ctx), children }],
+    sections: [{ headers, properties: { ...pageProperties(ctx), titlePage: headers?.first ? true : undefined }, children }],
   });
   return keepEmbeddedFonts(new Uint8Array(await Packer.toBuffer(document)));
 }

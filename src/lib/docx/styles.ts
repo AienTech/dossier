@@ -52,11 +52,10 @@ export function headingTextStyle(ctx: DocContext): RunStyle {
 
 /**
  * A section heading paragraph. The rule is a bottom border, the bar a left
- * border and the band paragraph shading. Word draws those around the
- * paragraph's spacing too, so the heading carries no spacing of its own: the
- * gap above it is its own empty paragraph and the gap below it belongs to the
- * section's first item (see `sectionTitle`). Its bar is a 3-unit border with
- * 7 units of space, drawn at the paragraph's indent, so the indent is both.
+ * border and the band shading with matching borders for padding. Word draws
+ * those around the paragraph's spacing too. The gap above is its own empty
+ * paragraph and the gap below belongs to the section's first item. The bar
+ * is a 3-unit border with 7 units of space, so the indent is both.
  */
 export function sectionHeading(ctx: DocContext, title: string): Paragraph {
   const { heading } = ctx.resolved;
@@ -74,13 +73,20 @@ export function sectionHeading(ctx: DocContext, title: string): Paragraph {
   // border sits 7 units before the text, so the 3-unit bar itself lands on the
   // text edge when the paragraph is indented by both.
   const bar = heading.marker === "bar" ? (ctx.dir === "rtl" ? { right: barBorder } : { left: barBorder }) : undefined;
-  const band = heading.marker === "band";
+  const band = heading.marker === "band" ? hex(mixHex(ctx.resolved.accent, 0.1)) : undefined;
+  const padding = (units: number) => ({
+    style: BorderStyle.SINGLE, size: 2, color: band, space: Math.round(unitsToPoints(units, ctx.paper)),
+  });
+  const bandBorder = band ? { top: padding(3), bottom: padding(3), left: padding(7), right: padding(7) } : undefined;
 
   return new Paragraph({
-    keepNext: true,
+    // A side heading shares its row with the content it labels. There is no
+    // following paragraph to keep with in that cell.
+    keepNext: !ctx.resolved.sideHeadings || undefined,
+    keepLines: ctx.resolved.sideHeadings || undefined,
     bidirectional: bidi(ctx),
-    border: rule || bar ? { ...rule, ...bar } : undefined,
-    shading: band ? { type: ShadingType.CLEAR, fill: hex(mixHex(ctx.resolved.accent, 0.1)) } : undefined,
+    border: bandBorder ?? (rule || bar ? { ...rule, ...bar } : undefined),
+    shading: band ? { type: ShadingType.CLEAR, fill: band } : undefined,
     indent: band
       ? { start: twipsIn(ctx.paper, 7), end: twipsIn(ctx.paper, 7) }
       : heading.marker === "bar"

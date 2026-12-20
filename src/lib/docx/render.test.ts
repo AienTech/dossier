@@ -341,6 +341,23 @@ describe("renderResumeDocx", () => {
     expect(text.indexOf("Skills")).toBeLessThan(text.indexOf("Profile"));
   });
 
+  it("allows Folio's side-heading rows to paginate independently", async () => {
+    const prepared = prepareResume({
+      theme: theme("folio"), paper: PaperSize.A4,
+      profile: { ...profile, education: profile.education.map((entry) => ({ ...entry, notes: "" })) },
+    });
+    const document = xml(unzip(await renderResumeDocx(prepared)), "word/document.xml");
+    const paragraph = (label: string) =>
+      document.match(new RegExp(`<w:p>(?:(?!</w:p>).)*>${label}</w:t>(?:(?!</w:p>).)*</w:p>`))?.[0] ?? "";
+    // Keep headings intact and keep titles with their own details, but don't
+    // let a heading or standalone title pull the following row onto page two.
+    for (const label of ["Experience", "MSc Design"]) {
+      expect(paragraph(label)).toContain("<w:keepLines/>");
+      expect(paragraph(label)).not.toContain("<w:keepNext");
+    }
+    expect(paragraph("Senior &lt;Designer&gt;")).toContain("<w:keepNext/>");
+  });
+
   it("starts a column's first heading at the top of the columns table", async () => {
     // A column's first section has no gap above it: the flex gap only
     // separates siblings. The main column's first heading therefore lines up
@@ -493,6 +510,17 @@ describe("renderResumeDocx", () => {
     expect(paragraph("Designs calm interfaces")).toContain(`w:before="${unitsToTwips(6, PaperSize.A4)}"`);
   });
 
+  it("pads the shaded Console headings on all four sides", async () => {
+    const document = xml(unzip(await renderResumeDocx(resume("console"))), "word/document.xml");
+    const heading = document.match(/<w:p>(?:(?!<\/w:p>).)*>Profile<\/w:t>(?:(?!<\/w:p>).)*<\/w:p>/)?.[0] ?? "";
+    const fill = mixHex(theme("console").accent, 0.1).slice(1);
+    expect(heading).toContain(`w:fill="${fill}"`);
+    const border = (edge: string, units: number) =>
+      new RegExp(`<w:${edge}\\b[^>]*w:color="${fill}"[^>]*w:space="${Math.round(unitsToPoints(units, PaperSize.A4))}"`);
+    for (const edge of ["left", "right"]) expect(heading).toMatch(border(edge, 7));
+    for (const edge of ["top", "bottom"]) expect(heading).toMatch(border(edge, 3));
+  });
+
   it("styles bullets like the print list: a small disc at a 1.1em inset", async () => {
     const fontSize = DENSITIES[theme("editorial").density].fontSize;
     const inset = unitsToTwips(1.1 * fontSize, PaperSize.A4);
@@ -519,6 +547,58 @@ describe("renderResumeDocx", () => {
     const chronicle = xml(unzip(await renderResumeDocx(resume("chronicle"))), "word/document.xml");
     const timelineInset = unitsToTwips(108, PaperSize.A4) + inset;
     expect(firstBullet(chronicle)).toContain(`<w:ind w:left="${timelineInset}" w:hanging="${hanging}"/>`);
+  });
+});
+
+describe("page artwork and language levels", () => {
+  it("rounds the ends of Poster's editable shaded panel without keeping its rows together", async () => {
+    const document = xml(unzip(await renderResumeDocx(resume("poster"))), "word/document.xml");
+    const caps = document.match(/<w:p>(?:(?!<\/w:p>).)*<wp:positionV relativeFrom="paragraph">(?:(?!<\/w:p>).)*<\/w:p>/g) ?? [];
+    expect(caps).toHaveLength(2);
+    for (const cap of caps) {
+      expect(cap).toContain('layoutInCell="1"');
+      expect(cap).not.toContain("<w:keepNext");
+    }
+    const top = document.indexOf(caps[0] ?? "");
+    const middle = document.indexOf('w:fill="1d1c1a"');
+    const bottom = document.indexOf(caps[1] ?? "");
+    expect(middle).toBeGreaterThan(top);
+    expect(middle).toBeLessThan(bottom);
+    expect(document.indexOf(">Languages</w:t>")).toBeLessThan(bottom);
+  });
+
+  it.each(["poster", "halo", "spine", "sorbet"])("puts %s's artwork behind the body on every page", async (id) => {
+    const files = unzip(await renderResumeDocx(resume(id)));
+    const document = xml(files, "word/document.xml");
+    const header = xml(files, "word/header1.xml");
+    expect(document).toContain('w:headerReference w:type="default"');
+    expect(header).toContain('behindDoc="1"');
+    expect(header).toContain('<wp:positionH relativeFrom="page">');
+    expect(header).toContain('<wp:positionV relativeFrom="page">');
+    if (id === "halo") {
+      expect(document).toContain('w:headerReference w:type="first"');
+      expect(document).toContain("<w:titlePg/>");
+      expect(xml(files, "word/header2.xml")).toContain('behindDoc="1"');
+    } else {
+      expect(document).not.toContain("<w:titlePg");
+    }
+  });
+
+  it.each(["poster", "halo", "spine", "sorbet"])("preserves editable language labels in %s's visual rows", async (id) => {
+    const input = {
+      theme: theme(id), paper: PaperSize.A4,
+      profile: { ...profile, languages: [...profile.languages, { id: "another-language", name: "Danish", level: LanguageLevel.A2 }] },
+    };
+    const document = xml(unzip(await renderResumeDocx(prepareResume(input))), "word/document.xml");
+    const text = plain(document);
+    for (const label of ["Dutch", "Native", "Danish", "Elementary (A2)"]) expect(text).toContain(label);
+    const row = document.match(/<w:tr>(?:(?!<w:tr>|<\/w:tr>).)*>Danish<\/w:t>(?:(?!<\/w:tr>).)*<\/w:tr>/)?.[0] ?? "";
+    expect(row).toContain("<w:cantSplit/>");
+    expect(row).toContain(id === "halo" ? "<w:tcBorders>" : "<w:drawing>");
+    const tailored = prepareResume({ ...input, units: [{ id: "languages", label: "Languages", text: "Danish on request" }] });
+    const tailoredXml = xml(unzip(await renderResumeDocx(tailored)), "word/document.xml");
+    expect(tailoredXml).toContain(">Danish on request</w:t>");
+    expect(tailoredXml).not.toContain(">Native</w:t>");
   });
 });
 

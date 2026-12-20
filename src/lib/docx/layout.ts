@@ -1,10 +1,14 @@
 import {
   BorderStyle,
+  HorizontalPositionRelativeFrom,
+  ImageRun,
+  LineRuleType,
   Paragraph,
   Table,
   TableCell,
   TableLayoutType,
   TableRow,
+  VerticalPositionRelativeFrom,
   WidthType,
   type ITableCellOptions,
   type ISectionPropertiesOptions,
@@ -13,6 +17,7 @@ import {
 
 import { PAPER_SIZES } from "@/lib/themes";
 
+import { artwork } from "./artwork";
 import { mmToTwips, unitsToTwips } from "./geometry";
 import { INK, mixHex, sidebarGap, sidebarPadding, sidebarWidth, textWidth, type DocContext } from "./runs";
 
@@ -87,13 +92,14 @@ export function fixedTable(
 export function cell(
   width: number,
   children: readonly (Paragraph | Table)[],
-  options: { shading?: string; margins?: CellMargins; verticalAlign?: TableVerticalAlign } = {},
+  options: { shading?: string; margins?: CellMargins; verticalAlign?: TableVerticalAlign; borders?: ITableCellOptions["borders"] } = {},
 ): TableCell {
   return new TableCell({
     width: { size: width, type: WidthType.DXA },
     shading: options.shading ? { fill: options.shading.replace("#", ""), type: "clear" } : undefined,
     margins: options.margins ?? ZERO_MARGINS,
     verticalAlign: options.verticalAlign,
+    borders: options.borders,
     children,
   });
 }
@@ -102,34 +108,76 @@ export function cell(
 export type ColumnRow = readonly (Paragraph | Table)[];
 
 /**
+ * Word cells can't round their corners. Put transparent caps around a
+ * shaded inner cell, so the editable panel ends with its own content and
+ * can still flow across pages independently of the adjacent column.
+ */
+async function roundedPanel(ctx: DocContext, width: number, children: (Paragraph | Table)[], padding: number) {
+  const radius = unitsToTwips(22, ctx.paper);
+  const height = unitsToTwips(20, ctx.paper);
+  const capRow = async (bottom: boolean) => {
+    const side = width - radius;
+    const transform = bottom ? ` transform="translate(0 ${height}) scale(1 -1)"` : "";
+    const cap = await artwork(width, height,
+      `<path d="M 0 ${height} A ${radius} ${height} 0 0 1 ${radius} 0 H ${side} A ${radius} ${height} 0 0 1 ${width} ${height} Z" fill="${INK}"${transform}/>`);
+    const paragraph = new Paragraph({
+      spacing: { before: 0, after: 0, line: height, lineRule: LineRuleType.EXACT },
+      children: [new ImageRun({
+        ...cap,
+        floating: {
+          horizontalPosition: { relative: HorizontalPositionRelativeFrom.COLUMN, offset: 0 },
+          verticalPosition: { relative: VerticalPositionRelativeFrom.PARAGRAPH, offset: 0 },
+          behindDocument: true,
+          layoutInCell: true,
+          allowOverlap: true,
+        },
+      })],
+    });
+    return new TableRow({ children: [cell(width, [paragraph])] });
+  };
+  const [top, bottom] = await Promise.all([capRow(false), capRow(true)]);
+  const middle = new TableRow({
+    children: [cell(width, children, { shading: INK, margins: { top: 0, bottom: 0, left: padding, right: padding } })],
+  });
+  return fixedTable(ctx, [top, middle, bottom], [width]);
+}
+
+/**
  * The sidebar and main column as a three-column table: content, a real gap
  * column, more content. Both columns live in one row, so their paragraphs flow
  * independently: a tall sidebar photo does not push the main column down, and
  * page breaks follow each column's own content. Word splits the row across
- * pages as long as nothing sets `cantSplit` or a fixed row height. The tinted
- * sidebar cell repeats its shading on every page fragment.
+ * pages as long as nothing sets `cantSplit` or a fixed row height on the outer
+ * row. A tinted sidebar cell repeats its shading on every page fragment.
  */
-export function columnTable(
+export async function columnTable(
   ctx: DocContext,
   input: {
     sidebar: readonly ColumnRow[];
     main: readonly ColumnRow[];
     sidebarEnd: boolean;
   },
-): Table {
+): Promise<Table> {
   const width = textWidth(ctx);
   const side = sidebarWidth(ctx);
   const gap = sidebarGap(ctx);
   const mainWidth = width - side - gap;
   const { darkSidebar, tintedSidebar } = ctx.resolved;
-  const fill = darkSidebar ? INK : tintedSidebar ? mixHex(ctx.resolved.accent, 0.07) : undefined;
-  const shaded = input.sidebar.length > 0 ? fill : undefined;
-  // Pad the panel around its content; the cell now spans every page it reaches.
-  const paddingY = unitsToTwips(darkSidebar ? 20 : 14, ctx.paper);
+  const sidebar = input.sidebar.flat();
+  const paddingY = unitsToTwips(14, ctx.paper);
   const paddingX = unitsToTwips(sidebarPadding(ctx), ctx.paper);
-  const margins: CellMargins = shaded ? { top: paddingY, bottom: paddingY, left: paddingX, right: paddingX } : ZERO_MARGINS;
 
-  const sidebarCell = cell(side, input.sidebar.flat(), { shading: shaded, margins });
+  const sidebarCell = darkSidebar && sidebar.length > 0
+    ? cell(side, [
+      // Start the outer cell with a non-keeping paragraph so Word is free to
+      // split the columns alongside the nested panel.
+      new Paragraph({ spacing: { before: 0, after: 0, line: 1, lineRule: LineRuleType.EXACT } }),
+      await roundedPanel(ctx, side, sidebar, paddingX),
+    ])
+    : cell(side, sidebar, tintedSidebar && sidebar.length > 0 ? {
+      shading: mixHex(ctx.resolved.accent, 0.07),
+      margins: { top: paddingY, bottom: paddingY, left: paddingX, right: paddingX },
+    } : undefined);
   const gapCell = cell(gap, [new Paragraph({})]);
   const mainCell = cell(mainWidth, input.main.flat());
   const row = new TableRow({ children: [sidebarCell, gapCell, mainCell] });

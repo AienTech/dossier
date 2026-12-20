@@ -28,11 +28,16 @@ rendering in Word for Mac, web/mobile Word, LibreOffice or Google Docs.
   one-page PDF does not guarantee a one-page Word document. The preview is
   labelled PDF preview; the Word export menu explains the pagination caveat.
 - Layout tables preserve sidebars, side headings and timeline layouts.
-  Long tables may paginate differently from the PDF's independent columns.
-- Poster, Halo, Spine and Sorbet use their larger typography, photo shapes
-  and column geometry in Word. Page decorations (such as fades, edge bars
-  and the offset photo disc) are omitted, and language levels are editable
-  text. A dark sidebar fills its Word table cell.
+  Folio's side-heading rows can paginate independently. Long tables may
+  still paginate differently from the PDF's independent columns.
+- Console's shaded heading bands have padding around the title. Poster,
+  Halo, Spine and Sorbet carry their page fades, tint, glow or edge bar
+  into Word. Poster also has a rounded dark sidebar.
+- Language names and levels stay editable. Poster and Sorbet show
+  proficiency dots, Spine shows a marked line, and Halo shows a two-column
+  table. A language line edited by hand stays as written.
+- Other decorations, such as the vertical margin word and offset photo
+  disc, are omitted.
 - Circle and rounded-square photos are masked locally with `sharp`. If the
   image cannot be processed, export falls back to a rectangular crop. WebP
   photos are converted to PNG for every shape; unconvertible WebP is omitted.

@@ -34,6 +34,11 @@ export function mmToTwips(mm: number): number {
   return Math.round((mm / MM_PER_INCH) * TWIPS_PER_INCH);
 }
 
+/** Drawing dimensions at 96 dpi. Keep fractional pixels for precise anchoring. */
+export function twipsToPixels(twips: number): number {
+  return twips * PIXELS_PER_INCH / TWIPS_PER_INCH;
+}
+
 /** A font size in page units as DOCX half-points. */
 export function unitsToHalfPoints(units: number, paper: PaperSize): number {
   return Math.round(unitsToPoints(units, paper) * 2);

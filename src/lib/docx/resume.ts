@@ -16,10 +16,11 @@ import { citationSpans } from "@/lib/citation";
 import type { ResumeContent } from "@/lib/resume-content";
 import { customKey, inSidebar, sectionHeading as resumeSectionHeading, shownSections } from "@/lib/resume-sections";
 import { skillLine } from "@/lib/skill-groups";
-import { largeNameSize, PAGE_WIDTH } from "@/lib/themes";
+import { largeNameSize, PAGE_WIDTH, PANEL_LIGHT } from "@/lib/themes";
 import { unitsToPoints, unitsToTwips } from "./geometry";
 
 import { cell, columnTable, fixedTable, sideHeadingTable, type SideHeadingRow } from "./layout";
+import { languageBlocks } from "./languages";
 import { BULLET_REFERENCE, bulletIndent } from "./numbering";
 import { photoBox, photoImage, photoParagraph } from "./photo";
 import type { PreparedResume } from "./prepare";
@@ -31,6 +32,7 @@ import {
   MUTED,
   runsFor,
   sidebarGap,
+  sidebarPadding,
   sidebarWidth,
   textWidth,
   twipsIn,
@@ -65,7 +67,7 @@ function bodyWidth(ctx: DocContext): number {
   return textWidth(ctx);
 }
 
-const muted = (ctx: DocContext, factor = 0.9): RunStyle => ({ units: BODY(ctx, factor), color: MUTED });
+const muted = (ctx: DocContext, factor = 0.9): RunStyle => ({ units: BODY(ctx, factor), color: ctx.resolved.muted ?? MUTED });
 
 /**
  * The gap between a section's children (`.section` in document.module.css), in
@@ -149,7 +151,7 @@ async function headerBlocks(ctx: DocContext, prepared: PreparedResume): Promise<
   const banner = resolved.banner;
   const colors = banner
     ? { name: resolved.onAccent, headline: resolved.onAccent, contact: resolved.onAccent }
-    : { name: INK, headline: resolved.accent, contact: MUTED };
+    : { name: INK, headline: resolved.accent, contact: resolved.muted ?? MUTED };
   const bannerPadding = banner ? 24 : 0;
   const width = textWidth(ctx) - 2 * twipsIn(ctx.paper, bannerPadding);
   const position = resolved.photo.position;
@@ -211,8 +213,8 @@ const dateColumn = (ctx: DocContext) => twipsIn(ctx.paper, ctx.resolved.split ? 
 const timelineIndent = (ctx: DocContext) =>
   ctx.resolved.timeline ? (ctx.dir === "rtl" ? { start: dateColumn(ctx) } : { left: dateColumn(ctx) }) : undefined;
 
-/** A title/company line with its dates, or a timeline date column before it. */
-function entryHead(ctx: DocContext, input: EntryHeadInput, width: number, before: number): Paragraph {
+/** An entry's title and dates, followed by its details. */
+function entryBlocks(ctx: DocContext, input: EntryHeadInput, width: number, before: number, details: Block[]): Block[] {
   const { title, at, href, dates } = input;
   const dateWidth = dateColumn(ctx);
   const titleRuns = runsFor(ctx, title, { weight: 600, color: INK });
@@ -222,25 +224,32 @@ function entryHead(ctx: DocContext, input: EntryHeadInput, width: number, before
   ] : [];
   const dateRuns = dates ? runsFor(ctx, dates, muted(ctx)) : [];
   const tab = new TextRun({ children: [new Tab()] });
+  // In side-heading tables keep the title with details in its own row only.
+  // Keeping a stand-alone title with the next row can drag entire sections
+  // to page two.
+  const pagination = {
+    keepNext: !ctx.resolved.sideHeadings || details.length > 0 || undefined,
+    keepLines: ctx.resolved.sideHeadings || undefined,
+  };
 
   if (ctx.resolved.timeline) {
     const indent = ctx.dir === "rtl" ? { start: dateWidth, hanging: dateWidth } : { left: dateWidth, hanging: dateWidth };
-    return new Paragraph({
-      keepNext: true,
+    return [new Paragraph({
+      ...pagination,
       bidirectional: bidi(ctx),
       indent,
       tabStops: [{ type: ctx.dir === "rtl" ? "start" : "left", position: dateWidth }],
       spacing: { before, after: 0 },
       children: [...dateRuns, tab, ...titleRuns, ...atRuns],
-    });
+    }), ...details];
   }
-  return new Paragraph({
-    keepNext: true,
+  return [new Paragraph({
+    ...pagination,
     bidirectional: bidi(ctx),
     tabStops: [{ type: ctx.dir === "rtl" ? "end" : "right", position: width }],
     spacing: { before, after: 0 },
     children: [...titleRuns, ...atRuns, ...(dates ? [tab, ...dateRuns] : [])],
-  });
+  }), ...details];
 }
 
 function descriptor(ctx: DocContext, text: string): Paragraph {
@@ -290,11 +299,9 @@ function experienceSections(ctx: DocContext, prepared: PreparedResume, width: nu
   if (content[key].length === 0) return [];
   const itemGap = twipsIn(ctx.paper, resolved.density.itemGap) + sectionGap(ctx);
   const roles = content[key].map((role, index) => {
-    const blocks: Block[] = [entryHead(ctx, { title: role.role, at: role.company, dates: role.dates }, width, index === 0 ? firstItemGap(ctx) : itemGap)];
-    if (role.descriptor) blocks.push(descriptor(ctx, role.descriptor));
-    blocks.push(...bullets(ctx, role.bullets));
-    if (role.skills.length > 0) blocks.push(entrySkills(ctx, role.skills, labels.skills));
-    return blocks;
+    const details = role.descriptor ? [descriptor(ctx, role.descriptor), ...bullets(ctx, role.bullets)] : bullets(ctx, role.bullets);
+    if (role.skills.length > 0) details.push(entrySkills(ctx, role.skills, labels.skills));
+    return entryBlocks(ctx, { title: role.role, at: role.company, dates: role.dates }, width, index === 0 ? firstItemGap(ctx) : itemGap, details);
   });
   return [{ title: labels[key], items: roles }];
 }
@@ -305,9 +312,9 @@ function certificationSections(ctx: DocContext, prepared: PreparedResume, width:
   if (content.certifications.length === 0) return [];
   const itemGap = twipsIn(ctx.paper, resolved.density.itemGap) + sectionGap(ctx);
   return [{ title: labels.certifications, items: content.certifications.map((entry, index) => {
-    const blocks: Block[] = [entryHead(ctx, { title: entry.name, at: entry.issuer, dates: entry.date }, width, index === 0 ? firstItemGap(ctx) : itemGap)];
+    const details: Paragraph[] = [];
     if (entry.details.length > 0 || entry.link) {
-      blocks.push(new Paragraph({
+      details.push(new Paragraph({
         bidirectional: bidi(ctx),
         indent: timelineIndent(ctx),
         spacing: { before: 0, after: 0 },
@@ -317,7 +324,7 @@ function certificationSections(ctx: DocContext, prepared: PreparedResume, width:
         ],
       }));
     }
-    return blocks;
+    return entryBlocks(ctx, { title: entry.name, at: entry.issuer, dates: entry.date }, width, index === 0 ? firstItemGap(ctx) : itemGap, details);
   }) }];
 }
 
@@ -351,14 +358,14 @@ function customSection(ctx: DocContext, section: ResumeContent["customSections"]
         ],
       })];
     }
-    const blocks: Block[] = [entryHead(ctx, { title: item.title, at: item.subtitle, dates: item.dates }, width, before), ...bullets(ctx, item.bullets)];
-    if (item.link) blocks.push(new Paragraph({
+    const details = bullets(ctx, item.bullets);
+    if (item.link) details.push(new Paragraph({
       bidirectional: bidi(ctx),
       indent: timelineIndent(ctx),
       spacing: { before: 0, after: 0 },
       children: documentLink(ctx, item.link, item.href),
     }));
-    return blocks;
+    return entryBlocks(ctx, { title: item.title, at: item.subtitle, dates: item.dates }, width, before, details);
   }) };
 }
 
@@ -367,10 +374,9 @@ function projectSections(ctx: DocContext, prepared: PreparedResume, width: numbe
   if (content.projects.length === 0) return [];
   const itemGap = twipsIn(ctx.paper, resolved.density.itemGap) + sectionGap(ctx);
   const projects = content.projects.map((project, index) => {
-    const blocks: Block[] = [entryHead(ctx, { title: project.name, at: project.link, href: project.href, dates: project.dates }, width, index === 0 ? firstItemGap(ctx) : itemGap)];
-    blocks.push(...bullets(ctx, project.bullets));
-    if (project.skills.length > 0) blocks.push(entrySkills(ctx, project.skills, labels.skills));
-    return blocks;
+    const details = bullets(ctx, project.bullets);
+    if (project.skills.length > 0) details.push(entrySkills(ctx, project.skills, labels.skills));
+    return entryBlocks(ctx, { title: project.name, at: project.link, href: project.href, dates: project.dates }, width, index === 0 ? firstItemGap(ctx) : itemGap, details);
   });
   return [{ title: labels.projects, items: projects }];
 }
@@ -380,18 +386,13 @@ function educationSections(ctx: DocContext, prepared: PreparedResume, width: num
   if (content.education.length === 0) return [];
   const itemGap = twipsIn(ctx.paper, resolved.density.itemGap) + sectionGap(ctx);
   const entries = content.education.map((entry, index) => {
-    const blocks: Block[] = [entryHead(ctx, { title: entry.degree, at: entry.school, dates: entry.dates }, width, index === 0 ? firstItemGap(ctx) : itemGap)];
-    if (entry.notes) {
-      blocks.push(
-        new Paragraph({
-          bidirectional: bidi(ctx),
-          indent: timelineIndent(ctx),
-          spacing: { before: 0, after: 0 },
-          children: runsFor(ctx, entry.notes, { ...muted(ctx), units: BODY(ctx) }),
-        }),
-      );
-    }
-    return blocks;
+    const details = entry.notes ? [new Paragraph({
+      bidirectional: bidi(ctx),
+      indent: timelineIndent(ctx),
+      spacing: { before: 0, after: 0 },
+      children: runsFor(ctx, entry.notes, { ...muted(ctx), units: BODY(ctx) }),
+    })] : [];
+    return entryBlocks(ctx, { title: entry.degree, at: entry.school, dates: entry.dates }, width, index === 0 ? firstItemGap(ctx) : itemGap, details);
   });
   return [{ title: labels.education, items: entries }];
 }
@@ -470,16 +471,6 @@ function skillsSection(ctx: DocContext, prepared: PreparedResume): Section[] {
     });
   });
   return [{ title: labels.skills, items: paragraphs.map((paragraph) => [paragraph]) }];
-}
-
-function languagesSection(ctx: DocContext, prepared: PreparedResume): Section[] {
-  if (!prepared.content.languages) return [];
-  return [
-    {
-      title: prepared.labels.languages,
-      items: [[new Paragraph({ bidirectional: bidi(ctx), spacing: { before: firstItemGap(ctx), after: 0 }, children: runsFor(ctx, prepared.content.languages, { units: BODY(ctx) }) })]],
-    },
-  ];
 }
 
 function contactSection(ctx: DocContext, prepared: PreparedResume): Section[] {
@@ -561,10 +552,11 @@ export async function resumeChildren(ctx: DocContext, prepared: PreparedResume):
   const { content, resolved } = prepared;
   const width = bodyWidth(ctx);
   const sidebarCtx = resolved.darkSidebar
-    ? { ...ctx, resolved: { ...resolved, accent: resolved.panelAccent }, textColor: "#f1ede6" }
+    ? { ...ctx, resolved: { ...resolved, accent: resolved.panelAccent }, textColor: PANEL_LIGHT }
     : ctx;
+  const sideWidth = sidebarWidth(ctx) - 2 * twipsIn(ctx.paper, sidebarPadding(ctx));
   // Render only visible sections: constructing runs also registers fonts for embedding.
-  const builders: Record<string, () => Section | undefined> = {
+  const builders: Record<string, () => Section | undefined | Promise<Section>> = {
     summary: () => summarySections(ctx, prepared)[0],
     experience: () => experienceSections(ctx, prepared, width)[0],
     volunteering: () => experienceSections(ctx, prepared, width, "volunteering")[0],
@@ -574,14 +566,18 @@ export async function resumeChildren(ctx: DocContext, prepared: PreparedResume):
     publications: () => publicationSections(ctx, prepared)[0],
     references: () => referenceSections(ctx, prepared, width)[0],
     skills: () => skillsSection(sidebarCtx, prepared)[0],
-    languages: () => languagesSection(sidebarCtx, prepared)[0],
+    languages: () => content.languages ? languageBlocks(sidebarCtx, content, resolved.split ? sideWidth : width, firstItemGap(ctx))
+      .then((blocks) => ({ title: prepared.labels.languages, items: [blocks] }))
+      : undefined,
   };
   for (const section of content.customSections) {
     const sectionCtx = section.format === "INLINE" ? sidebarCtx : ctx;
     builders[customKey(section.id)] = () => customSection(sectionCtx, section, width);
   }
-  const sections = shownSections(prepared.sections, Object.keys(builders)).flatMap((key) => {
-    const section = builders[key]();
+  const ordered = shownSections(prepared.sections, Object.keys(builders));
+  const built = await Promise.all(ordered.map((key) => builders[key]()));
+  const sections = ordered.flatMap((key, index) => {
+    const section = built[index];
     return section ? [{ ...section, key, title: resumeSectionHeading(prepared.sections, key, section.title) }] : [];
   });
 
@@ -602,7 +598,7 @@ export async function resumeChildren(ctx: DocContext, prepared: PreparedResume):
     }
     return [
       ...header,
-      columnTable(ctx, {
+      await columnTable(ctx, {
         sidebar: sidebarRows,
         main: sectionRows(ctx, main, gap, 0),
         sidebarEnd: resolved.sidebarEnd,
