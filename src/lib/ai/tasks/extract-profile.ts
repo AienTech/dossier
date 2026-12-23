@@ -96,6 +96,8 @@ export const extractProfile: Task<{ resume: string; today?: Date }, ImportedProf
     // Reading, not writing: a long think before answering only makes it slow.
     creativity: "FAITHFUL",
     effort: "low",
+    // The whole resume comes back, so it needs more room than most answers.
+    maxTokens: 16000,
     signal,
   });
   return { data: checkedProfile(answer, resume, today), promptVersion: EXTRACT_PROFILE_VERSION };

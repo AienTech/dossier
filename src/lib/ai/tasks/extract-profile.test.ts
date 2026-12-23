@@ -124,6 +124,12 @@ describe("extractProfile (E4-10)", () => {
     expect(call.effort).toBe("low");
   });
 
+  it("leaves room for the profile of a long resume (public issue 196)", async () => {
+    const provider = new MockProvider({ reply: () => answer });
+    await extractProfile(provider, { resume: RESUME }, options);
+    expect(provider.calls[0].maxTokens).toBe(16000);
+  });
+
   it("leaves out a year, a street or a country the file doesn't say, and says so (#371)", async () => {
     const resume = "Morgan Ellis\nData Analyst\nPortland, Oregon\n\nEducation\nB.S. in Statistics, Oregon State University, 2021\n\nCertifications\nGoogle Data Analytics, Google, '23";
     const added = {
