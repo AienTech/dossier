@@ -4,6 +4,7 @@ import { useId, useRef, useState } from "react";
 
 import { ArbeitsagenturNote } from "@/components/arbeitsagentur-note";
 import { KeyField } from "@/components/key-field";
+import { RemoteDirectoriesCard } from "@/components/remote-directories-card";
 import { useTrackSave } from "@/components/save-tracker";
 import { toast, toastResult } from "@/components/toast";
 import { Button } from "@/components/ui/button";

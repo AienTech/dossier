@@ -7,8 +7,7 @@ import type { SettingsData } from "@/lib/settings";
 import { loadSettings } from "@/lib/settings-data";
 
 import { API_KEY_UNREADABLE, ApiKeyUnreadable, apiKeyState, decryptApiKey } from "./api-key";
-import type { Thinking } from "./provider-options";
-import { DEFAULT_TIMEOUT_SECONDS, type AiSettingsView, type KeyState } from "./provider-options";
+import { DEFAULT_TIMEOUT_SECONDS, PROVIDER_OPTIONS, type AiSettingsView, type KeyState, type ProviderPreset, type Thinking } from "./provider-options";
 
 // Which provider to use and how to reach it (E6-1): what's saved in Settings,
 // or else the DOSSIER_AI_* variables, or else the defaults below.
@@ -30,6 +29,8 @@ const PROVIDER_DEFAULTS: Record<AiProvider, { baseUrl: string; model: string | n
   [AiProvider.OPENAI]: { baseUrl: "https://api.openai.com/v1", model: null, timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.hosted },
   [AiProvider.ANTHROPIC]: { baseUrl: "https://api.anthropic.com", model: "claude-sonnet-5-5", timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.hosted },
   [AiProvider.MISTRAL]: { baseUrl: "https://api.mistral.ai/v1", model: "mistral-small-2603", timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.hosted },
+  [AiProvider.GOOGLE]: { baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash", timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.hosted },
+  [AiProvider.NEURALWATT]: { baseUrl: "https://api.neuralwatt.com/v1", model: "neuralwatt-fast", timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.hosted },
   [AiProvider.LMSTUDIO]: { baseUrl: "http://host.docker.internal:1234", model: null, timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.local },
 };
 
@@ -39,6 +40,8 @@ const FROM_ENV: Record<NonNullable<Env["DOSSIER_AI_PROVIDER"]>, AiProvider> = {
   anthropic: AiProvider.ANTHROPIC,
   mistral: AiProvider.MISTRAL,
   lmstudio: AiProvider.LMSTUDIO,
+  google: AiProvider.GOOGLE,
+  neuralwatt: AiProvider.NEURALWATT,
 };
 
 type SavedSettings = {
@@ -152,9 +155,26 @@ export function resolveAiConfigFor(purpose: AiPurpose, saved: PurposeSettings, m
   return { provider: own.provider, baseUrl: own.baseUrl || defaults.baseUrl, model: own.model || defaults.model, apiKey, apiKeyProblem, timeoutMs: main.timeoutMs, ...(main.thinking ? { thinking: main.thinking } : {}) };
 }
 
-/** The AI configuration in effect right now. */
-export async function loadAiConfig(): Promise<AiConfig> {
-  return resolveAiConfig(await loadSettings(), env);
+/** The AI configuration in effect right now, or resolved for a specific provider and model. */
+export async function loadAiConfig(providerOverride?: AiProvider | null, modelOverride?: string | null): Promise<AiConfig> {
+  const saved = await loadSettings();
+  if (!providerOverride || providerOverride === saved.provider) {
+    const config = resolveAiConfig(saved, env);
+    if (modelOverride && modelOverride.trim()) return { ...config, model: modelOverride.trim() };
+    return config;
+  }
+  const keySlot = `apiKeyEnc${providerOverride}` as keyof typeof saved;
+  const urlSlot = `baseUrl${providerOverride}` as keyof typeof saved;
+  const modelSlot = `model${providerOverride}` as keyof typeof saved;
+  const savedForProvider: SavedSettings = {
+    provider: providerOverride,
+    baseUrl: (saved[urlSlot] as string | null) ?? null,
+    model: (modelOverride && modelOverride.trim()) ? modelOverride.trim() : (saved[modelSlot] as string | null) ?? null,
+    apiKeyEnc: (saved[keySlot] as string | null) ?? null,
+    aiTimeoutSeconds: saved.aiTimeoutSeconds,
+    aiThinking: saved.aiThinking,
+  };
+  return resolveAiConfig(savedForProvider, env);
 }
 
 /**
@@ -164,6 +184,21 @@ export async function loadAiConfig(): Promise<AiConfig> {
 export async function loadAiSettingsView(): Promise<AiSettingsView> {
   const saved = await loadSettings();
   const config = resolveAiConfig(saved, env);
+  const presets: Partial<Record<AiProvider, ProviderPreset>> = {};
+  for (const p of Object.values(AiProvider)) {
+    const opt = PROVIDER_OPTIONS.find((o) => o.value === p);
+    const savedUrl = (saved[`baseUrl${p}` as keyof typeof saved] as string | null) ?? (saved.provider === p ? saved.baseUrl : null);
+    const savedModel = (saved[`model${p}` as keyof typeof saved] as string | null) ?? (saved.provider === p ? saved.model : null);
+    const savedKeyEnc = (saved[`apiKeyEnc${p}` as keyof typeof saved] as string | null) ?? (saved.provider === p ? saved.apiKeyEnc : null);
+
+    const keyState: KeyState = savedKeyEnc ? apiKeyState(savedKeyEnc) : p === config.provider && config.apiKey ? "env" : "none";
+    presets[p] = {
+      baseUrl: savedUrl || opt?.defaultUrl || "",
+      model: savedModel || opt?.defaultModel || "",
+      keyState,
+    };
+  }
+
   const model = config.model ?? "";
   const test = saved.aiTest;
   return {
@@ -172,6 +207,7 @@ export async function loadAiSettingsView(): Promise<AiSettingsView> {
     model,
     keyState: keyStateOf(saved, config),
     keyEnding: keyEnding(saved),
+    presets,
     // The last connection test, if it tested what's chosen now (E34-1).
     test: test && test.provider === config.provider && test.baseUrl === config.baseUrl && test.model === model ? { at: test.at, ok: test.ok, seconds: test.seconds, error: test.error } : null,
     timeoutSeconds: saved.aiTimeoutSeconds,
@@ -252,6 +288,6 @@ export async function isAiUsable(): Promise<boolean> {
   if (!(await isAiConfigured())) return false;
   const config = await loadAiConfig();
   if (!config.model || config.apiKeyProblem) return false;
-  const needsKey = config.provider === AiProvider.ANTHROPIC || config.provider === AiProvider.MISTRAL;
+  const needsKey = config.provider === AiProvider.ANTHROPIC || config.provider === AiProvider.MISTRAL || config.provider === AiProvider.GOOGLE;
   return !needsKey || Boolean(config.apiKey);
 }

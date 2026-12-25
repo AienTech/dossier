@@ -81,9 +81,9 @@ export function SettingsScreen({ section, status, aside, children }: { section: 
         actions={<SavedIndicator status={saves.status} savedAt={saves.savedAt} />}
       />
       {section === "overview" ? (
-        <div className="px-10 pb-20">{children}</div>
+        <div className="px-4 sm:px-6 md:px-10 pb-12 sm:pb-20">{children}</div>
       ) : (
-        <div className="flex flex-wrap items-start gap-x-10 gap-y-8 px-10 pb-20 lg:flex-nowrap">
+        <div className="flex flex-wrap items-start gap-x-10 gap-y-8 px-4 sm:px-6 md:px-10 pb-12 sm:pb-20 lg:flex-nowrap">
           <SettingsNav section={section} status={status} />
           {/* The column on the right sits beside the section only where both have room; below that, under it. */}
           <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-10 gap-y-8 min-[1500px]:flex-nowrap">

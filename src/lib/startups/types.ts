@@ -5,12 +5,14 @@ import { z } from "zod";
 // against the profile, with the addresses they publish for applications.
 // Shared by the server and the screen.
 
-export const STARTUP_SOURCES = ["YC", "HN"] as const;
+export const STARTUP_SOURCES = ["YC", "HN", "EU", "RADAR"] as const;
 export type StartupSource = (typeof STARTUP_SOURCES)[number];
 
 export const STARTUP_SOURCE_INFO: Record<StartupSource, { name: string; kind: string }> = {
   YC: { name: "Y Combinator", kind: "Job post" },
   HN: { name: "Hacker News", kind: "Who is hiring?" },
+  EU: { name: "European Tech", kind: "Scaleup & Unicorn" },
+  RADAR: { name: "Radar Target", kind: "Tracked Board" },
 };
 
 export type StartupStatusName = "NEW" | "SAVED" | "CONTACTED" | "DISMISSED";
@@ -91,10 +93,11 @@ export type StartupView = FoundStartup & {
   hiresFrom?: string;
 };
 
-/** Where to look: anywhere, the profile's city, its country, or remote work open to it. */
-const STARTUP_PLACES = ["any", "city", "country", "remote"] as const;
+/** Where to look: anywhere, the profile's city, its country, remote work open to it, France, or Europe (remote only). */
+export const STARTUP_PLACES = ["any", "city", "country", "remote", "france", "europe_remote"] as const;
+export type StartupPlace = (typeof STARTUP_PLACES)[number];
 
-const STARTUP_SORTS = ["match", "newest"] as const;
+export const STARTUP_SORTS = ["match", "newest"] as const;
 
 /**
  * The tabs (E32-4, PL1, decided 17 November 2026): Hiring now is every
@@ -155,3 +158,45 @@ export const startupsRefreshSchema = z.object({
   emailsFound: z.number().int(),
 });
 export type StartupsRefresh = z.infer<typeof startupsRefreshSchema>;
+
+/** What the last "Find their jobs" did, kept in Settings (startupJobsLastRun) for the screen. */
+export const startupJobsRunSchema = z.object({
+  at: z.string(),
+  /** Startups looked at, and the ones with a job board found. */
+  startups: z.number().int(),
+  boards: z.number().int(),
+  /** Open roles listed on those boards, and how many were new. */
+  jobs: z.number().int(),
+  added: z.number().int(),
+  /** Roles scored against the profile this time. */
+  scored: z.number().int(),
+  /** Why roles weren't scored (no AI provider, a failing model), or null. */
+  problem: z.string().nullable(),
+});
+export type StartupJobsRun = z.infer<typeof startupJobsRunSchema>;
+
+/** One open role on a startup's card. The posting itself stays on the server, found again by `externalId`. */
+export type StartupJobCard = {
+  externalId: string;
+  title: string;
+  place: string;
+  remote: boolean | null;
+  department: string;
+  url: string;
+  postedAt: string | null;
+  /** 0–100, worked out in code: how close the role is to the profile before any AI score. */
+  relevance: number;
+  score: { score: number; reasons: string[]; redFlags: string[] } | null;
+  applicationId: string | null;
+};
+
+/** A startup's job board and its best roles for the profile. */
+export type StartupJobsView = {
+  /** The board's name ("Lever"), "" when none was found. */
+  boardName: string;
+  boardUrl: string;
+  checkedAt: string | null;
+  error: string;
+  total: number;
+  jobs: StartupJobCard[];
+};

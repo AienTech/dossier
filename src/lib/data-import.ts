@@ -101,6 +101,7 @@ export async function importExport(db: PrismaClient, data: DossierExport): Promi
     // Before version 12, one key per source: moved into the portals' shape below (moveJobSettings).
     jsearchKeyEnc: jobSourceKeys?.jsearch ? encryptSecret(JOB_SOURCE_KEY, jobSourceKeys.jsearch) : null,
     adzunaKeyEnc: jobSourceKeys?.adzuna ? encryptSecret(JOB_SOURCE_KEY, jobSourceKeys.adzuna) : null,
+    franceTravailSecretEnc: jobSourceKeys?.francetravail ? encryptSecret(JOB_SOURCE_KEY, jobSourceKeys.francetravail) : null,
     portalKeysEnc: Object.keys(portalKeysEnc).length > 0 ? JSON.stringify(portalKeysEnc) : null,
   };
   const keptKeys = [...SECRET_SETTINGS.filter((key) => !fromFile[key]), ...INSTALL_SETTINGS];
@@ -128,6 +129,8 @@ export async function importExport(db: PrismaClient, data: DossierExport): Promi
       await tx.postingSearch.deleteMany();
       await tx.agentCandidate.deleteMany();
       await tx.agentSearch.deleteMany();
+      await tx.startupJob.deleteMany();
+      await tx.startupBoard.deleteMany();
       await tx.installedPortal.deleteMany();
       // Notification channels: a secret stays with the channel it belongs to, by its id; it's never in a file (E26-2).
       const secrets = new Map((await tx.notificationChannel.findMany({ select: { id: true, type: true, secretEnc: true } })).map((channel) => [channel.id, channel]));

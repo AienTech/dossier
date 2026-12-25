@@ -59,11 +59,11 @@ async function currentKeyEnding(): Promise<string | null> {
 }
 
 /**
- * Saves the provider, server address and model (SET-1). A key belongs to
- * its provider and server: another provider, or an address on another host
- * (public PR 107), removes it, so it's never sent to a server it wasn't
- * made for. Another path or model keeps it. `keyRemoved` says when a new
- * address took it, which the screen explains.
+ * Saves the provider, server address and model (SET-1). When switching
+ * provider, the active key, address and model are stashed under the old
+ * provider's slot and the new provider's saved settings (if any) are
+ * loaded — so every provider's configuration is kept and restored on switch.
+ * Changing to a server on another host clears the key for security.
  */
 export const saveAiProvider = action(
   z.object({
@@ -74,21 +74,66 @@ export const saveAiProvider = action(
   }),
   async ({ provider, baseUrl, model }) => {
     const current = await loadSettings();
-    const keepsKey = current.provider === provider && sameServer(provider, current.baseUrl, baseUrl);
+    const switching = current.provider !== null && current.provider !== provider;
+
+    let apiKeyEnc = current.apiKeyEnc;
+    let targetBaseUrl = baseUrl;
+    let targetModel = model;
+    const perProviderUpdates: Record<string, string | null> = {};
+    let keyRemoved = false;
+
+    if (switching && current.provider) {
+      // Stash the current active key, address, and model under the old provider's slot.
+      perProviderUpdates[`apiKeyEnc${current.provider}`] = current.apiKeyEnc;
+      perProviderUpdates[`baseUrl${current.provider}`] = current.baseUrl;
+      perProviderUpdates[`model${current.provider}`] = current.model;
+
+      // Restore the new provider's saved key (if any).
+      const newKeySlot = `apiKeyEnc${provider}` as keyof typeof current;
+      apiKeyEnc = (current[newKeySlot] as string | null) ?? null;
+
+      // Restore saved address and model if the switch was triggered with blank defaults.
+      const newUrlSlot = `baseUrl${provider}` as keyof typeof current;
+      const savedUrl = current[newUrlSlot] as string | null;
+      if (!targetBaseUrl && savedUrl) {
+        targetBaseUrl = savedUrl;
+      }
+
+      const newModelSlot = `model${provider}` as keyof typeof current;
+      const savedModel = current[newModelSlot] as string | null;
+      if (!targetModel && savedModel) {
+        targetModel = savedModel;
+      }
+    } else if (!switching) {
+      const keepsKey = current.provider === provider && sameServer(provider, current.baseUrl, baseUrl);
+      if (!keepsKey && current.apiKeyEnc !== null) {
+        apiKeyEnc = null;
+        keyRemoved = true;
+      }
+    }
+
+    if (targetBaseUrl) perProviderUpdates[`baseUrl${provider}`] = targetBaseUrl;
+    if (targetModel) perProviderUpdates[`model${provider}`] = targetModel;
+
     await saveSettings({
       provider,
-      baseUrl: baseUrl || null,
-      model: model || null,
-      ...(keepsKey ? {} : { apiKeyEnc: null }),
+      baseUrl: targetBaseUrl || null,
+      model: targetModel || null,
+      apiKeyEnc,
+      ...perProviderUpdates,
       // Another provider, address or model: what the last score couldn't reach is no longer what's asked (E37-2).
       scoringUnreachable: null,
     });
-    const keyRemoved = current.provider === provider && !keepsKey && current.apiKeyEnc !== null;
-    return { keyState: await currentKeyState(), keyEnding: await currentKeyEnding(), ...(keyRemoved ? { keyRemoved } : {}) };
+    return {
+      keyState: await currentKeyState(),
+      keyEnding: await currentKeyEnding(),
+      ...(keyRemoved ? { keyRemoved } : {}),
+    };
   },
 );
 
-/** Saves a new API key, encrypted (E6-2), or removes it. The key never comes back to the browser. */
+/** Saves a new API key, encrypted (E6-2), or removes it. The key never comes back to the browser.
+ *  Also writes to the provider-specific slot so switching providers preserves the key. */
 export const saveApiKey = action(
   z.object({
     provider: z.enum(AiProvider),
@@ -99,8 +144,11 @@ export const saveApiKey = action(
   }),
   async ({ provider, change }) => {
     const current = await loadSettings();
+    const newEncrypted = applyApiKeyChange(current.apiKeyEnc, change);
+    const perProviderSlot = `apiKeyEnc${provider}`;
     await saveSettings({
-      apiKeyEnc: applyApiKeyChange(current.apiKeyEnc, change),
+      apiKeyEnc: newEncrypted,
+      [perProviderSlot]: newEncrypted,
       // Until now the provider came from DOSSIER_AI_*; the key makes it a saved choice.
       ...(current.provider ? {} : { provider }),
     });
@@ -131,15 +179,20 @@ export const saveAiThinking = action(z.object({ thinking: z.enum(["auto", "off"]
 });
 
 /** The models the saved server offers, for the model select. */
-export const listAiModels = action(z.object({}), async () => {
-  try {
-    const provider = createProvider(await loadAiConfig());
-    return { models: await provider.listModels(AbortSignal.timeout(15_000)), problem: null };
-  } catch (error) {
-    if (error instanceof AiError) return { models: [], problem: error.message };
-    throw error;
-  }
-});
+export const listAiModels = action(
+  z.object({
+    provider: z.enum(AiProvider).nullish(),
+  }),
+  async ({ provider: providerArg }) => {
+    try {
+      const provider = createProvider(await loadAiConfig(providerArg ?? null));
+      return { models: await provider.listModels(AbortSignal.timeout(15_000)), problem: null };
+    } catch (error) {
+      if (error instanceof AiError) return { models: [], problem: error.message };
+      throw error;
+    }
+  },
+);
 
 /** A test connection on a stop-watch has no business waiting minutes. */
 const TEST_TIMEOUT_MS = 60_000;
@@ -265,6 +318,35 @@ export const savePortalField = action(
       else delete fields[field];
       return { portals: { ...portals, [portal]: { ...current, fields } }, keys };
     });
+    return loadView();
+  },
+);
+
+/** Saves the France Travail client ID, which isn't a secret. */
+export const saveJobSearchDetails = action(
+  z.strictObject({
+    franceTravailClientId: z.string().trim().max(200).optional(),
+  }),
+  async ({ franceTravailClientId }) => {
+    await saveSettings({
+      ...(franceTravailClientId === undefined ? {} : { franceTravailClientId: franceTravailClientId || null }),
+    });
+    return loadView();
+  },
+);
+
+/** Saves France Travail's secret, encrypted for job sources only, or removes it. The key never comes back to the browser. */
+export const saveJobSourceKey = action(
+  z.object({
+    source: z.enum(["FRANCETRAVAIL"]),
+    change: z.discriminatedUnion("action", [
+      z.object({ action: z.literal("set"), value: z.string().trim().min(1).max(1000) }),
+      z.object({ action: z.literal("clear") }),
+    ]),
+  }),
+  async ({ change }) => {
+    const current = await loadSettings();
+    await saveSettings({ franceTravailSecretEnc: applySecretChange(JOB_SOURCE_KEY, current.franceTravailSecretEnc ?? null, change) });
     return loadView();
   },
 );
@@ -548,6 +630,8 @@ export const deleteEverything = action(z.object({ confirm: z.literal("DELETE") }
     await tx.agentSearch.deleteMany();
     await tx.postingScore.deleteMany();
     // Startups, and the fingerprints of ones removed for good (#222).
+    await tx.startupJob.deleteMany();
+    await tx.startupBoard.deleteMany();
     await tx.startup.deleteMany();
     await tx.startupBlock.deleteMany();
     // Mail fetched from Gmail (E15-3).
@@ -630,7 +714,9 @@ export const addConnectorRedirect = action(
   async ({ uri }) => {
     const problem = redirectProblem(uri);
     if (problem) throw new ActionError(problem);
-    const { connectorRedirects } = await loadSettings();
+    const { connectorRedirects, connectorRefused } = await loadSettings();
+    // Added now: no longer offered as refused.
+    if (connectorRefused.includes(uri)) await saveSettings({ connectorRefused: connectorRefused.filter((entry) => entry !== uri) });
     if (connectorRedirects.includes(uri)) return { redirects: connectorRedirects };
     if (connectorRedirects.length >= MAX_REDIRECTS) throw new ActionError(`That's ${MAX_REDIRECTS} apps already. Remove one first.`);
     const redirects = [...connectorRedirects, uri];
@@ -638,6 +724,12 @@ export const addConnectorRedirect = action(
     return { redirects };
   },
 );
+
+/** Forgets the callback addresses apps were refused with, without adding them. */
+export const dismissRefusedRedirects = action(z.object({}), async () => {
+  await saveSettings({ connectorRefused: [] });
+  return null;
+});
 
 /** Stops an app signing in again by that address. One signed in already keeps its tokens until Disconnect all apps. */
 export const removeConnectorRedirect = action(z.object({ uri: z.string().max(2000) }), async ({ uri }) => {

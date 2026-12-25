@@ -501,11 +501,13 @@ export function resolveTheme(theme: ThemeData, layout: ThemeLayout = theme.layou
   const split = hasSidebar(layout);
   const columns = layout === ThemeLayout.COLUMNS;
   const serifHeading = THEME_FONTS[theme.headFont].serif;
+  const isLatex = theme.id === "latex-modern" || theme.name.toLowerCase().includes("latex");
   // The second colour draws the page, the disc, the glow and the quote mark; without one, none of them.
   const highlight = /^#[0-9a-f]{6}$/i.test(theme.highlight) ? theme.highlight.toLowerCase() : null;
   const page = highlight ? theme.pageStyle : PageStyle.WHITE;
   const density = squeeze(DENSITIES[theme.density], fit);
   return {
+    isLatex,
     /** A sidebar layout, the sidebar on either side. */
     split,
     /** Two columns: the sidebar is nearly as wide as the main column. */
@@ -581,6 +583,15 @@ export function unitsToMm(units: number, paper: PaperSize): number {
  */
 export function printCss(theme: ThemeData, paper: PaperSize, fit = 0): string {
   const { widthMm, heightMm } = PAPER_SIZES[paper];
+  const isLatex = theme.id === "latex-modern" || theme.name.toLowerCase().includes("latex");
+  if (isLatex) {
+    return [
+      `@page { size: ${widthMm}mm ${heightMm}mm; margin: 0; }`,
+      `:root { --u: ${widthMm / PAGE_WIDTH}mm; }`,
+      "html, body { background: #fff; margin: 0; padding: 0; }",
+      "@media print { nextjs-portal { display: none; } }",
+    ].join("\n");
+  }
   const { paddingY, paddingX } = squeeze(DENSITIES[theme.density], fit);
   // Chromium paints nothing in the page margins, so a theme that paints to
   // the paper's edge prints without them: the page repeats its padding on

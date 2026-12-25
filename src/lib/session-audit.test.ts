@@ -82,9 +82,9 @@ describe("session checks (E11-5)", () => {
 
   it("checks the token and the switch in the Claude connector itself (#221)", () => {
     const mcp = read("src/app/api/mcp/route.ts");
-    expect(mcp).toContain("await verifyAccessToken(");
+    expect(mcp).toContain("await accessFor(");
     for (const file of [...OPEN_ROUTES].filter((entry) => /\/api\/(mcp|oauth)\//.test(entry))) {
-      expect(read(file), file).toContain("if (!(await connectorSince())) return new Response(null, { status: 404 });");
+      expect(read(file), file).toContain("if (!(await connectorSince())) return new Response(null, { status: 404");
     }
   });
 

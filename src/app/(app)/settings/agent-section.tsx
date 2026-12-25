@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useTrackSave } from "@/components/save-tracker";
 import { toastResult } from "@/components/toast";
 import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Toggle } from "@/components/ui/toggle";
 import type { SavedAgentSearch } from "@/lib/agent/search";
@@ -13,6 +14,10 @@ import { AGENT_MAX_SOURCE_REQUESTS_PER_DAY } from "@/lib/agent/limits";
 import type { Country } from "@/lib/job-search/countries";
 import type { JobSource, SearchQuery } from "@/lib/job-search/search";
 import type { Scorer } from "@/lib/scoring/scorers";
+import type { AiProvider } from "@/generated/prisma/enums";
+import { PROVIDER_OPTIONS } from "@/lib/ai/provider-options";
+import { getDefaultModelForProvider } from "@/lib/ai/models";
+import { AiModelSelector } from "@/components/ai-model-selector";
 
 import { saveAgentSettings } from "../agent/actions";
 import { RecurringSearches, type SearchProfile } from "./recurring-searches";
@@ -28,6 +33,14 @@ export type AgentSettings = {
   maxScores: number;
   maxDrafts: number;
   autoDraft: boolean;
+  aiProvider?: AiProvider | null;
+  aiModel?: string | null;
+  batchProcessing?: boolean;
+  batchSize?: number;
+  excludeKeywords?: string;
+  excludeCompanies?: string;
+  minSalary?: number | null;
+  requireSalary?: boolean;
 };
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
@@ -159,6 +172,56 @@ export function AgentSection({
             </option>
           ))}
         </Select>
+        <Select
+          label="Scoring AI provider"
+          hint="Provider used to score new postings."
+          value={settings.aiProvider ?? ""}
+          onChange={(event) => {
+            const nextProvider = event.target.value ? (event.target.value as AiProvider) : null;
+            const nextModel = getDefaultModelForProvider(nextProvider);
+            change({ aiProvider: nextProvider, aiModel: nextModel });
+          }}
+        >
+          <option value="">Default AI Provider</option>
+          {PROVIDER_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.name}
+            </option>
+          ))}
+        </Select>
+        <div className="flex flex-col gap-1.5">
+          <label className="text-field font-medium">Scoring AI model</label>
+          <span className="text-meta text-muted">Specific model used for scoring.</span>
+          <AiModelSelector
+            provider={settings.aiProvider}
+            defaultModel={settings.aiModel}
+            value={settings.aiModel ?? null}
+            onChange={(aiModel) => change({ aiModel })}
+          />
+        </div>
+        <Toggle
+          className="sm:col-span-2"
+          label="Batch processing"
+          description={
+            settings.batchProcessing
+              ? `On. Scores postings in concurrent batches of ${settings.batchSize ?? 5}, reducing run time.`
+              : "Off. Scores postings sequentially one by one."
+          }
+          checked={Boolean(settings.batchProcessing)}
+          onCheckedChange={(batchProcessing) => change({ batchProcessing })}
+        />
+        {settings.batchProcessing && (
+          <Select
+            label="Batch concurrency"
+            hint="How many postings to score simultaneously in each batch."
+            value={String(settings.batchSize ?? 5)}
+            onChange={(event) => change({ batchSize: Number(event.target.value) })}
+          >
+            <option value="3">3 concurrent postings</option>
+            <option value="5">5 concurrent postings (Recommended)</option>
+            <option value="10">10 concurrent postings</option>
+          </Select>
+        )}
         <Toggle
           className="sm:col-span-2"
           label="Prepare drafts on its own"
@@ -170,6 +233,55 @@ export function AgentSection({
           checked={settings.autoDraft}
           onCheckedChange={(autoDraft) => change({ autoDraft })}
         />
+      </Card>
+
+      <Card padding="none" className="flex flex-col gap-5 px-7 py-[26px]">
+        <div>
+          <h3 className="text-field font-medium">Pre-scoring filters</h3>
+          <p className="text-meta text-muted">
+            Skip matching postings before AI evaluation to save tokens and eliminate noise.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Input
+            label="Exclude keywords"
+            hint="Comma-separated terms in title/description (e.g. clearance, unpaid, wordpress)"
+            value={settings.excludeKeywords ?? ""}
+            onChange={(event) => setSettings((cur) => ({ ...cur, excludeKeywords: event.target.value }))}
+            onBlur={() => change({ excludeKeywords: settings.excludeKeywords ?? "" })}
+          />
+          <Input
+            label="Exclude companies"
+            hint="Comma-separated company names to skip (e.g. Revature, CyberCoders)"
+            value={settings.excludeCompanies ?? ""}
+            onChange={(event) => setSettings((cur) => ({ ...cur, excludeCompanies: event.target.value }))}
+            onBlur={() => change({ excludeCompanies: settings.excludeCompanies ?? "" })}
+          />
+          <Input
+            label="Minimum annual salary"
+            hint="Skip postings with disclosed compensation lower than this floor"
+            type="number"
+            placeholder="e.g. 80000"
+            value={settings.minSalary != null ? String(settings.minSalary) : ""}
+            onChange={(event) => {
+              const val = event.target.value ? Number(event.target.value) : null;
+              setSettings((cur) => ({ ...cur, minSalary: val }));
+            }}
+            onBlur={() => change({ minSalary: settings.minSalary ?? null })}
+          />
+          <div className="flex items-center pt-2 sm:pt-6">
+            <Toggle
+              label="Require disclosed compensation"
+              description={
+                settings.requireSalary
+                  ? "On. Postings that do not mention a salary are skipped."
+                  : "Off. Postings without salary information are kept."
+              }
+              checked={Boolean(settings.requireSalary)}
+              onCheckedChange={(requireSalary) => change({ requireSalary })}
+            />
+          </div>
+        </div>
       </Card>
 
       <p className="text-meta text-muted">

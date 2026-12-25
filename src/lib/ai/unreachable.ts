@@ -22,6 +22,8 @@ const WHAT_TO_CHECK: Record<AiProvider, string> = {
   [AiProvider.OPENAI]: "Check the address and that the server is running",
   [AiProvider.ANTHROPIC]: "Check that Dossier's server can reach the internet",
   [AiProvider.MISTRAL]: "Check that Dossier's server can reach the internet",
+  [AiProvider.GOOGLE]: "Check that Dossier's server can reach the internet",
+  [AiProvider.NEURALWATT]: "Check that Dossier's server can reach the internet",
 };
 
 /** "your Local model", "LM Studio", "the OpenAI-compatible server", "Anthropic". */
@@ -31,6 +33,8 @@ const CALLED: Record<AiProvider, string> = {
   [AiProvider.OPENAI]: "the OpenAI-compatible server",
   [AiProvider.ANTHROPIC]: providerOption(AiProvider.ANTHROPIC).name,
   [AiProvider.MISTRAL]: providerOption(AiProvider.MISTRAL).name,
+  [AiProvider.GOOGLE]: providerOption(AiProvider.GOOGLE).name,
+  [AiProvider.NEURALWATT]: providerOption(AiProvider.NEURALWATT).name,
 };
 
 /** What to say when `provider` at `baseUrl` can't be reached. */

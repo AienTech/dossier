@@ -10,7 +10,7 @@ import { cn } from "@/lib/cn";
 import { isCurrent, NAV, type NavItem } from "@/lib/nav";
 import { rememberPreference, STATUSES_COOKIE } from "@/lib/ui-preferences";
 
-import { useSidebarCollapsed } from "./sidebar-frame";
+import { useCloseMobileSidebar, useSidebarCollapsed } from "./sidebar-frame";
 import { SidebarProfiles, type ProfilesNav } from "./sidebar-profiles";
 
 /** What the sidebar shows under Applications (E27-4). */
@@ -27,7 +27,7 @@ export type ApplicationsNav = {
 function itemClassName({ active, collapsed, strong = false }: { active: boolean; collapsed: boolean; strong?: boolean }) {
   return cn(
     "flex items-center gap-2 rounded-control border px-2.5 py-[6px] text-sm motion-safe:transition-colors",
-    collapsed && "relative justify-center px-1.5",
+    collapsed && "md:relative md:justify-center md:px-1.5",
     // One or the other: cn() doesn't merge, so both would leave the CSS order to pick.
     active
       ? "border-line-nav-active bg-nav-active font-medium text-ink shadow-raised"
@@ -42,6 +42,7 @@ export function NavLinks({
   profiles,
 }: { counts?: Record<string, number>; applications?: ApplicationsNav; profiles?: ProfilesNav } = {}) {
   const collapsed = useSidebarCollapsed();
+  const closeMobile = useCloseMobileSidebar();
   return (
     <nav aria-label="Main" className="flex flex-1 flex-col gap-1">
       {NAV.map(({ label, items, profiles: profileGroup }, index) =>
@@ -82,17 +83,19 @@ export function NavLinks({
 function NavItemLink({ item, count }: { item: NavItem; count?: number }) {
   const pathname = usePathname();
   const collapsed = useSidebarCollapsed();
+  const closeMobile = useCloseMobileSidebar();
   const { href, label, icon: Icon } = item;
   const active = isCurrent(item, pathname);
   return (
     <Link
       href={href}
+      onClick={closeMobile}
       aria-current={active ? "page" : undefined}
       title={collapsed ? label : undefined}
       className={itemClassName({ active, collapsed })}
     >
       <Icon size={16} aria-hidden="true" className="shrink-0" />
-      <span className={cn(collapsed && "sr-only")}>{label}</span>
+      <span className={cn(collapsed && "md:sr-only")}>{label}</span>
       {count ? (
         <span
           className={cn(

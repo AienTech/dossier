@@ -78,7 +78,7 @@ export function Dashboard({
         </div>
       </header>
 
-      <div className="@container px-12 pt-7 pb-[72px]">
+      <div className="@container px-4 sm:px-6 md:px-12 pt-7 pb-8 sm:pb-[72px]">
         <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 @min-[1500px]:grid-cols-[minmax(0,1fr)_580px]">
           {empty ? (
             <Welcome />
@@ -122,7 +122,7 @@ function Funnel({ figures }: { figures: DashboardFigures }) {
   const { funnel, sent, heardBackPercent, reachedInterview } = figures;
   const offers = funnel.find((step) => step.stage === "OFFER")?.count ?? 0;
   return (
-    <section aria-labelledby="funnel-heading" className={`${card} gap-6 p-7`}>
+    <section aria-labelledby="funnel-heading" className={`${card} gap-6 p-4 sm:p-6 md:p-7`}>
       <div className="flex flex-wrap items-baseline justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h2 id="funnel-heading" className="font-serif text-section">
@@ -130,14 +130,16 @@ function Funnel({ figures }: { figures: DashboardFigures }) {
           </h2>
           <p className="text-control text-muted">How far each application you&apos;ve sent has made it, and where the ones that stopped are now.</p>
         </div>
-        <dl className="flex gap-7">
+        <dl className="flex flex-wrap gap-4 sm:gap-7">
           <Figure value={String(sent)} label="sent" />
           <Figure value={heardBackPercent === null ? "None yet" : `${heardBackPercent}%`} label="heard back" />
           <Figure value={String(reachedInterview)} label="reached interview" />
           <Figure value={String(offers)} label="offers" />
         </dl>
       </div>
-      <FunnelChart funnel={funnel} />
+      <div className="max-w-full overflow-x-auto pb-1">
+        <FunnelChart funnel={funnel} />
+      </div>
     </section>
   );
 }
@@ -155,7 +157,7 @@ function Figure({ value, label }: { value: string; label: string }) {
 function WhereThingsStand({ byStatus }: { byStatus: Record<ApplicationStatus, number> }) {
   const present = STATUSES.filter(({ value }) => byStatus[value] > 0);
   return (
-    <section aria-labelledby="standing-heading" className={`${card} gap-[18px] px-7 py-[26px]`}>
+    <section aria-labelledby="standing-heading" className={`${card} gap-[18px] p-4 sm:px-7 sm:py-[26px]`}>
       <div className="flex items-baseline justify-between gap-3">
         <h2 id="standing-heading" className="text-[15px] font-medium">
           Where things stand

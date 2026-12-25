@@ -77,11 +77,13 @@ export function PeriodFilter({
 }) {
   return (
     <PeriodProvider period={period} path={path} remember={remember}>
-      <div className="flex flex-wrap items-center gap-3 px-10 pb-5">
+      <div className="flex flex-wrap items-center gap-3 px-4 sm:px-6 md:px-10 pb-4 sm:pb-5">
         <span id="period-label" className="text-meta text-muted">
           Showing
         </span>
-        <PeriodControl aria-labelledby="period-label" />
+        <div className="max-w-full overflow-x-auto pb-1">
+          <PeriodControl aria-labelledby="period-label" />
+        </div>
       </div>
       {children}
     </PeriodProvider>

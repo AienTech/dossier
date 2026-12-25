@@ -3,7 +3,7 @@ import "server-only";
 import { z } from "zod";
 
 import { Prisma } from "@/generated/prisma/client";
-import { DocumentKind, VersionCause } from "@/generated/prisma/enums";
+import { AiProvider, DocumentKind, VersionCause } from "@/generated/prisma/enums";
 import { getAiProvider } from "@/lib/ai";
 import { loadTaskOptions } from "@/lib/ai/task-options";
 import { tailorResume, writeCoverLetter } from "@/lib/ai/tasks";
@@ -40,16 +40,22 @@ export type WritableKind = (typeof WRITABLE)[number];
  */
 export const writeDocumentJob = defineJob({
   type: "write-document",
-  input: z.object({ applicationId: z.string().min(1), kind: z.enum(WRITABLE), rewrite: z.boolean().optional() }),
+  input: z.object({
+    applicationId: z.string().min(1),
+    kind: z.enum(WRITABLE),
+    rewrite: z.boolean().optional(),
+    provider: z.enum(AiProvider).nullable().optional(),
+    model: z.string().nullable().optional(),
+  }),
   result: z.object({ applicationId: z.string() }),
-  async run({ applicationId, kind, rewrite = false }, { step, signal }) {
+  async run({ applicationId, kind, rewrite = false, provider: providerOverride, model: modelOverride }, { step, signal }) {
     await step(kind === DocumentKind.RESUME ? "Tailoring your resume" : "Writing your cover letter");
     const application = await prisma.application.findUniqueOrThrow({ where: { id: applicationId }, include: { documents: { select: { kind: true } } } });
     const written = application.documents.some((document) => document.kind === kind);
     if (written && !rewrite) return { applicationId };
 
     const [provider, options, fullProfile, settings, facts] = await Promise.all([
-      getAiProvider(),
+      getAiProvider(providerOverride, modelOverride),
       loadTaskOptions(),
       // From its own copy once it has one (E36-4), as Regenerate and the chat write.
       profileOfApplication(application.frozen, application.profileId),

@@ -36,6 +36,7 @@ import { askForUsagePing, notePageLoad, USAGE_PING_HOST } from "@/lib/usage-ping
 import { appVersion } from "@/lib/version";
 
 import { AnnouncementNotice } from "./announcement-notice";
+import { GlobalJobNotifier } from "./global-job-notifier";
 import { Sidebar } from "./sidebar";
 import { UsagePingDialog } from "./usage-ping-dialog";
 
@@ -79,7 +80,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   const statusCounts = new Map(byStatus.map((group) => [group.status, group._count._all]));
 
   return (
-    <div className="flex min-h-screen">
+    <div className="flex min-h-screen flex-col md:flex-row">
       <a
         href="#main"
         className="fixed top-3 left-3 z-50 -translate-y-[200%] rounded-control bg-primary px-4 py-2.5 text-sm font-medium text-on-primary hover:text-on-primary focus:translate-y-0"
@@ -105,16 +106,17 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       {/* The screen sits in a white panel inset from the shell. Each screen
           starts with its page bar (PageHeader or PageBar), which draws the
           panel's top edge and stays in view. */}
-      <div className="flex min-w-0 flex-1 flex-col bg-paper px-2 pb-2">
+      <div className="flex min-w-0 flex-1 flex-col bg-paper p-0 sm:px-2 sm:pb-2">
         <main
           id="main"
           tabIndex={-1}
-          className="relative flex min-w-0 flex-1 flex-col rounded-b-panel border border-t-0 border-line-card bg-surface focus:outline-none"
+          className="relative flex min-w-0 flex-1 flex-col sm:rounded-b-panel border-0 sm:border sm:border-t-0 border-line-card bg-surface focus:outline-none"
         >
           {/* The portals the user added, known to every screen (E23-3). */}
           <PortalRegistry portals={installed.map((portal) => portalInfo(portal.config))}>{children}</PortalRegistry>
         </main>
       </div>
+      <GlobalJobNotifier />
       {/* A new notice starts over, once the one before was dismissed. */}
       {announcement && <AnnouncementNotice key={announcement.id} announcement={announcement} />}
       {/* Asked once, until answered (#172); nothing is sent before a yes. It waits while the setup guide is open. */}

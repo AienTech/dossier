@@ -14,7 +14,8 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   DocumentKind,
-  type ApplicationStatus,
+  ApplicationStatus,
+  type AiProvider,
   type DateFormat,
   type PaperSize,
   type Tone,
@@ -41,6 +42,7 @@ import type { JobView } from "@/lib/jobs/runner";
 import type { DocumentsToWrite } from "@/lib/settings";
 import type { WriteEmailResult } from "@/lib/jobs/write-email";
 import type { FactItem, ProfileData } from "@/lib/profile";
+import type { RejectionAnalysis } from "@/lib/rejection-analysis";
 import type { RefineSuggestions } from "@/lib/refine-suggestions";
 import { resumeContent, sectionsWithContent } from "@/lib/resume-content";
 import { inSidebar, sectionName, sectionOfUnit, shownSkillIds, type SectionLayout } from "@/lib/resume-sections";
@@ -100,6 +102,7 @@ import { JobWatcher } from "./job-watcher";
 import { WritingNote, WritingPage, WritingStrip, writingSteps } from "./writing-view";
 import { NotesTab } from "./notes-tab";
 import { PostingTab, type PostingData } from "./posting-tab";
+import { RejectionTab } from "./rejection-tab";
 import { Composer, type ComposerMode } from "./composer";
 import { LatestReply, type ChatEntry } from "./latest-reply";
 import { LanguageMenu, ToneMenu } from "./letter-menus";
@@ -298,6 +301,8 @@ export type ApplicationViewProps = {
   initialTab: Tab;
   /** Whether an AI provider is set up; without one, the AI buttons point to Settings. */
   aiReady: boolean;
+  aiProvider?: AiProvider | null;
+  defaultModel?: string | null;
   /** Units being rewritten in the background (E8-4), e.g. since before a reload. */
   rewriting: { jobId: string; document: DocumentKind; unitId: string }[];
   /** Every change across the documents, and the questions answered, newest first (E30-11). */
@@ -307,6 +312,8 @@ export type ApplicationViewProps = {
   /** A reply still being written, e.g. since before a reload. */
   refining: string | null;
   suggestions: RefineSuggestions;
+  rejectionAnalysis?: RejectionAnalysis | null;
+  analyzingRejection?: string | null;
 };
 
 /**
@@ -362,11 +369,15 @@ export function ApplicationView({
   checkingRequirements = null,
   initialTab,
   aiReady,
+  aiProvider = null,
+  defaultModel = null,
   rewriting: rewritingAtLoad,
   messages,
   history = [],
   refining,
   suggestions,
+  rejectionAnalysis = null,
+  analyzingRejection = null,
 }: ApplicationViewProps) {
   const router = useRouter();
   const [tab, setTab] = useState(initialTab);
@@ -857,11 +868,11 @@ export function ApplicationView({
   };
 
   /** "Write the email" and "Rewrite" on the Email tab: written in the background. */
-  const writeEmail = async () => {
+  const writeEmail = async (model?: string | null) => {
     if (!aiReady) return needsAi();
     if (emailJob) return;
     setEmailJob({ jobId: "", revision: 0 });
-    const result = await startWritingEmail({ id: application.id });
+    const result = await startWritingEmail({ id: application.id, ...(model ? { model } : {}) });
     if (result.ok) setEmailJob({ jobId: result.data, revision: 0 });
     else {
       setEmailJob(null);
@@ -1414,6 +1425,11 @@ export function ApplicationView({
             <TabsTrigger value="notes" className="max-[1500px]:hidden">
               Notes{dot(null)}
             </TabsTrigger>
+            {(application.status === ApplicationStatus.REJECTED || rejectionAnalysis !== null || analyzingRejection !== null) && (
+              <TabsTrigger value="rejection">
+                {analyzingRejection !== null ? "Rejection · Analyzing…" : "Rejection Report"}
+              </TabsTrigger>
+            )}
           </TabsList>
         }
         actions={
@@ -1452,6 +1468,17 @@ export function ApplicationView({
           </>
         }
       />
+
+      {application.status === ApplicationStatus.REJECTED && tab !== "rejection" && (
+        <div className="bg-warning-surface border-b border-warning/20 px-4 py-2 sm:px-6 flex flex-wrap items-center justify-between gap-2 text-meta">
+          <span className="text-warning font-medium">
+            This application was marked as Rejected. A detailed post-mortem report and improvement plan are available.
+          </span>
+          <Button variant="text" size="sm" onClick={() => selectTab("rejection")}>
+            View Rejection Report →
+          </Button>
+        </div>
+      )}
 
       <div className="flex min-h-0 flex-1">
       <FitColumn match={match} open={fitOpen} onOpenChange={setFitOpen}>
@@ -1581,7 +1608,7 @@ export function ApplicationView({
           ) : writingApp && writingApp.write !== "letter" ? (
             <WritingPage strip={writingStrip} name={profile.basics.name} waiting="Your tailored resume is being written." />
           ) : (
-            <WriteMissingDocument applicationId={application.id} kind={DocumentKind.RESUME} aiReady={aiReady} writing={writingDocuments.resume} />
+            <WriteMissingDocument applicationId={application.id} kind={DocumentKind.RESUME} aiReady={aiReady} writing={writingDocuments.resume} provider={aiProvider} defaultModel={defaultModel} />
           )}
         </TabsContent>
 
@@ -1637,7 +1664,7 @@ export function ApplicationView({
               waiting={writingApp.write === "both" && !resume ? "The cover letter is written once the resume is done." : "Your cover letter is being written."}
             />
           ) : (
-            <WriteMissingDocument applicationId={application.id} kind={DocumentKind.COVER_LETTER} aiReady={aiReady} writing={writingDocuments.letter} />
+            <WriteMissingDocument applicationId={application.id} kind={DocumentKind.COVER_LETTER} aiReady={aiReady} writing={writingDocuments.letter} provider={aiProvider} defaultModel={defaultModel} />
           )}
         </TabsContent>
 
@@ -1649,10 +1676,12 @@ export function ApplicationView({
             history={historyButton(DocumentKind.EMAIL)}
             hint="Hover a part to edit or regenerate it"
             writing={emailJob !== null}
-            onWrite={() => void writeEmail()}
+            onWrite={(model) => void writeEmail(model)}
             aiReady={aiReady}
             attachments={attachments}
             gmail={gmail && { sender: gmail.sender, sentBefore: gmail.sentBefore }}
+            provider={aiProvider}
+            defaultModel={defaultModel}
             markAsSent={application.status === "DRAFT" ? <MarkAsSent id={application.id} variant={email ? "secondary" : "primary"} /> : undefined}
             before={messageTab === "email" ? messageCard : null}
           />
@@ -1668,6 +1697,20 @@ export function ApplicationView({
 
         <TabsContent value="notes" className="flex min-h-0 min-w-0 flex-[999_1_480px]">
           <NotesTab applicationId={application.id} activity={activity} />
+        </TabsContent>
+
+        <TabsContent value="rejection" className="flex min-h-0 min-w-0 flex-[999_1_480px]">
+          <RejectionTab
+            applicationId={application.id}
+            company={application.company}
+            role={application.title}
+            hasPostingText={Boolean(posting.text.trim())}
+            analysis={rejectionAnalysis}
+            analyzingJobId={analyzingRejection}
+            aiReady={aiReady}
+            defaultProvider={aiProvider}
+            defaultModel={defaultModel}
+          />
         </TabsContent>
 
         {writingApp && <WritingNote notifies={writingApp.notifies} stopping={stopping} onStop={() => void stopWriting()} />}

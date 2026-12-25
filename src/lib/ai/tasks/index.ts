@@ -16,3 +16,5 @@ export { scorePosting } from "./score-posting";
 export { answerQuestion } from "./answer-question";
 export { prepareInterview } from "./prepare-interview";
 export { writeMessage } from "./write-message";
+export { analyzeRejection, type AnalyzeRejectionInput } from "./analyze-rejection";
+export { auditPreApplication, type AuditPreApplicationInput } from "./audit-pre-application";

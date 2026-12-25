@@ -2,6 +2,8 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { trackActiveJob, untrackActiveJob } from "@/lib/active-jobs";
+import { friendlyJobTitle, notifyProcessDone } from "@/lib/browser-notifications";
 import type { JobView } from "@/lib/jobs/runner";
 
 const POLL_MS = 1500;
@@ -31,10 +33,25 @@ export function useJob<R = unknown>(
     if (!id) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    trackActiveJob({
+      id,
+      type: "",
+      url: typeof window !== "undefined" ? window.location.pathname : undefined,
+    });
     const update = (job: JobView<R>) => {
       if (stopped) return;
       setState({ id, job });
       listener.current?.(job);
+      if (finished(job)) {
+        untrackActiveJob(id);
+        if (typeof document !== "undefined" && document.hidden) {
+          notifyProcessDone({
+            title: `Dossier: ${friendlyJobTitle(job.type)} is ready`,
+            body: job.status === "DONE" ? "Finished successfully." : (job.error ?? "Failed."),
+            tag: `job-${id}`,
+          });
+        }
+      }
     };
 
     const poll = async () => {

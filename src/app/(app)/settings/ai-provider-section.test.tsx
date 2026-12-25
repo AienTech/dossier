@@ -46,6 +46,8 @@ describe("AiProviderSection", () => {
       "OpenAI-compatible",
       "Anthropic",
       "Mistral",
+      "Google",
+      "NeuralWatt",
     ]);
     expect(screen.getByRole("radio", { name: "Local model" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "Local model" })).toHaveAccessibleDescription(/^On your hardware\. Runs on your own hardware/);

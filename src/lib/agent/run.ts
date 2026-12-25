@@ -10,6 +10,7 @@ import { credentialsFor, enabledPortals, loadJobSearchConfig, type JobSearchConf
 import { countryName } from "@/lib/job-search/countries";
 import { JobSearchError } from "@/lib/job-search/errors";
 import { leftOutLine } from "@/lib/job-search/employers";
+import { fitsSalary, matchesExclusion } from "@/lib/job-search/posting-filters";
 import { postingKey, type FoundPosting, type JobSource, type SearchPortal } from "@/lib/job-search/search";
 import { sourceCovers, sourceInfo } from "@/lib/job-search/sources";
 import { startJob, type JobContext } from "@/lib/jobs/runner";
@@ -354,15 +355,30 @@ async function evaluateAgentPostings(
   profileOf: (posting: FoundPosting) => string | null | "all" = () => null,
 ): Promise<AgentScanResult> {
   const fresh = await newPostings(postings);
-  const counts = { found: postings.length, fresh: fresh.length, skipped: postings.length - fresh.length, drafted: 0 };
+  const eligible = fresh.filter((posting) => {
+    if (matchesExclusion(posting, {
+      excludeKeywords: settings.agentExcludeKeywords,
+      excludeCompanies: settings.agentExcludeCompanies,
+    })) {
+      return false;
+    }
+    if (!fitsSalary(posting, {
+      minSalary: settings.agentMinSalary,
+      requireSalary: settings.agentRequireSalary,
+    })) {
+      return false;
+    }
+    return true;
+  });
+  const counts = { found: postings.length, fresh: eligible.length, skipped: postings.length - eligible.length, drafted: 0 };
   // The queue's cut-off (E32-2).
   const covers = agentCoversOf(settings);
-  if (fresh.length === 0) return { ...counts, scored: 0, message: postings.length === 0 ? "The search found no postings this time." : "No new postings this time." };
+  if (eligible.length === 0) return { ...counts, scored: 0, message: postings.length === 0 ? "The search found no postings this time." : "No new postings this time." };
 
   // Scores kept before, per profile (E25-5): they cost nothing again.
   const scoreKey = (posting: Pick<FoundPosting, "source" | "externalId">, profileId: string) => `${postingKey(posting)}|${profileId}`;
   const known = new Map(
-    (await inBatches(fresh, (batch) => prisma.postingScore.findMany({ where: { OR: batch.map(({ source, externalId }) => ({ source, externalId })) } }))).map((row) => [
+    (await inBatches(eligible, (batch) => prisma.postingScore.findMany({ where: { OR: batch.map(({ source, externalId }) => ({ source, externalId })) } }))).map((row) => [
       scoreKey(row, row.profileId),
       { data: { score: row.score, reasons: stringsOf(row.reasons), redFlags: stringsOf(row.redFlags), breakdown: breakdownOf(row.breakdown) }, scoredWith: row.scoredWith },
     ]),
@@ -372,25 +388,25 @@ async function evaluateAgentPostings(
   const levelsWait = new Map<string, LevelsProblem | null>();
   for (const { id } of all) levelsWait.set(id, await levelsProblem(id));
   const asked = new Map<string | null, string[]>();
-  for (const posting of fresh) {
+  for (const posting of eligible) {
     const wanted = profileOf(posting);
     if (!asked.has(wanted)) asked.set(wanted, wanted === "all" ? all.map((profile) => profile.id) : [await profileIdOr(wanted)]);
   }
   /** The profiles a posting is scored against: those asked for whose levels are chosen. */
   const targetsOf = (posting: FoundPosting) => asked.get(profileOf(posting))!.filter((id) => !levelsWait.get(id));
-  const unscored = fresh.filter((posting) => targetsOf(posting).some((id) => !known.has(scoreKey(posting, id))));
+  const unscored = eligible.filter((posting) => targetsOf(posting).some((id) => !known.has(scoreKey(posting, id))));
   // The cap counts postings, whatever number of profiles each is scored against (M1c).
   const toScore = new Set(unscored.slice(0, settings.agentMaxScores));
-  const evaluated = fresh.filter((posting) => targetsOf(posting).length > 0 && (toScore.has(posting) || targetsOf(posting).every((id) => known.has(scoreKey(posting, id)))));
+  const evaluated = eligible.filter((posting) => targetsOf(posting).length > 0 && (toScore.has(posting) || targetsOf(posting).every((id) => known.has(scoreKey(posting, id)))));
   await context.step(`Scoring ${toScore.size} ${toScore.size === 1 ? "posting" : "postings"}`);
-  const score = await loadPostingScorer();
+  const score = await loadPostingScorer(settings.agentAiProvider, settings.agentAiModel);
   const loaded = new Map<string, ScoringProfile>();
   const profileData = async (id: string) => loaded.get(id) ?? loaded.set(id, await loadScoringProfile(id)).get(id)!;
   let scored = 0;
   let queued = 0;
   const kept: string[] = [];
   // A profile whose postings wait for its levels: the first asked for and left out.
-  const blockedId = fresh.flatMap((posting) => (targetsOf(posting).length === 0 ? asked.get(profileOf(posting))! : [])).find((id) => levelsWait.get(id));
+  const blockedId = eligible.flatMap((posting) => (targetsOf(posting).length === 0 ? asked.get(profileOf(posting))! : [])).find((id) => levelsWait.get(id));
   const blocked = blockedId ? levelsWait.get(blockedId)! : null;
   let problem: string | null = blocked ? `${blocked.message} Choose them in Profile → Jobs it's for.` : null;
   for (const posting of evaluated) {

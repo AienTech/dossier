@@ -1,4 +1,4 @@
-import { Bot, BriefcaseBusiness, FileText, Gauge, House, Inbox, Rocket, Search, Settings, UserRound, type LucideIcon } from "lucide-react";
+import { Bot, BriefcaseBusiness, FileText, Gauge, House, Inbox, Radar, Rocket, Search, Settings, UserRound, type LucideIcon } from "lucide-react";
 
 // The app's sections, shared by the sidebar and the page bar so they always agree.
 
@@ -38,6 +38,7 @@ export const NAV: { label?: string; items: NavItem[]; profiles?: true }[] = [
     items: [
       { href: "/jobs", label: "Positions", icon: Search },
       { href: "/startups", label: "Startups", icon: Rocket },
+      { href: "/radar", label: "Radar", icon: Radar },
       { href: "/agent", label: "Agent", icon: Bot },
     ],
   },

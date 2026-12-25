@@ -6,6 +6,9 @@ import { z } from "zod";
 import { ApplicationStatus, SentVia } from "@/generated/prisma/enums";
 import { action, ActionError } from "@/lib/action";
 import { approveCandidate } from "@/lib/agent/draft";
+import { isAiConfigured } from "@/lib/ai/config";
+import { analyzeRejectionJob, analyzeRejectionJobKey } from "@/lib/jobs/analyze-rejection";
+import { findUnfinishedJobs, startJob } from "@/lib/jobs/runner";
 import { prisma } from "@/lib/prisma";
 
 import { statusInfo } from "./status";
@@ -35,6 +38,28 @@ export const setStatus = action(
     const result = await applyStatusChange(prisma, id, to, new Date(), { sentVia });
     if (result.outcome === "not-found") throw new ActionError(NOT_FOUND);
     if (result.outcome === "unchanged") return { eventId: null };
+
+    // Auto-analyze rejection when application is rejected and AI is configured
+    if (to === ApplicationStatus.REJECTED) {
+      if (await isAiConfigured()) {
+        try {
+          const app = await prisma.application.findUnique({
+            where: { id },
+            select: { postingText: true, posting: { select: { description: true } } },
+          });
+          const hasPosting = Boolean(app?.postingText?.trim() || app?.posting?.description?.trim());
+          if (hasPosting) {
+            const key = analyzeRejectionJobKey(id);
+            const [running] = await findUnfinishedJobs(key);
+            if (!running) {
+              await startJob(analyzeRejectionJob, { applicationId: id }, { key, applicationId: id });
+            }
+          }
+        } catch {
+          // Non-blocking auto-analysis trigger
+        }
+      }
+    }
 
     refreshEverything();
     toast(statusInfo(to).toast);

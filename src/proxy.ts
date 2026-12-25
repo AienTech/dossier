@@ -1,7 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { decodeSession, SESSION_COOKIE, sessionTokenOptions } from "@/lib/auth/session";
+import { isTailscaleOwner } from "@/lib/auth/tailscale";
 import { contentSecurityPolicy, createNonce } from "@/lib/csp";
+import { env } from "@/lib/env";
 import { messages } from "@/lib/messages";
 import { PRINT_TOKEN_HEADER, verifyPrintToken } from "@/lib/pdf/print-token";
 
@@ -27,6 +29,9 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // Checks who Tailscale says is asking, itself.
+  if (pathname === "/api/tailscale-sign-in") return NextResponse.next();
+
   const session = await decodeSession(
     request.cookies.get(SESSION_COOKIE)?.value,
     sessionTokenOptions(),
@@ -50,7 +55,7 @@ export async function proxy(request: NextRequest) {
     return NextResponse.json({ error: messages.signedOut }, { status: 401 });
   }
 
-  const login = new URL("/login", request.url);
+  const login = new URL(isTailscaleOwner(request.headers) ? "/api/tailscale-sign-in" : "/login", request.url);
   if (pathname !== "/") login.searchParams.set("next", `${pathname}${search}`);
   return NextResponse.redirect(login);
 }
@@ -64,7 +69,7 @@ function pass(request: NextRequest): NextResponse {
   if (request.nextUrl.pathname.startsWith("/api/")) return NextResponse.next();
   // Behind a reverse proxy that ends TLS, only the forwarded header knows.
   const protocol = request.headers.get("x-forwarded-proto")?.split(",")[0].trim() ?? request.nextUrl.protocol.replace(/:$/, "");
-  const policy = contentSecurityPolicy(createNonce(), { dev: process.env.NODE_ENV === "development", https: protocol === "https" });
+  const policy = contentSecurityPolicy(createNonce(), { dev: process.env.NODE_ENV === "development", https: protocol === "https", frameAncestor: env.DOSSIER_FRAME_ANCESTOR });
   const headers = new Headers(request.headers);
   headers.set("content-security-policy", policy);
   const response = NextResponse.next({ request: { headers } });

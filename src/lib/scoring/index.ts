@@ -1,6 +1,7 @@
 import "server-only";
 
 import { AiError } from "@/lib/ai/errors";
+import type { AiProvider } from "@/generated/prisma/enums";
 import { fitFromAnswers, type PostingFit } from "@/lib/fit";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 
@@ -29,7 +30,10 @@ export async function scoringProblem(config?: ScoringConfig): Promise<string | n
  * The scoring model Settings → Scoring chose, set up once for any number of
  * postings. Fails as an AiError when it isn't set up.
  */
-export async function loadPostingScorer(): Promise<PostingScorer> {
+export async function loadPostingScorer(
+  _providerOverride?: AiProvider | null,
+  _modelOverride?: string | null,
+): Promise<PostingScorer> {
   const config = await loadScoringConfig();
   const answer = await SCORING_MODELS[config.scorer].load(config);
   // Whether the last score failed because its model couldn't be reached (E37-2). Settings says so until a score

@@ -31,25 +31,50 @@ async function accessFor(token: string | undefined): Promise<{ clientId: string;
   return access && { clientId: access.clientId, readOnly: false };
 }
 
+const CORS_HEADERS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, POST, OPTIONS, DELETE",
+  "access-control-allow-headers": "authorization, content-type, mcp-protocol-version, accept",
+  "access-control-expose-headers": "www-authenticate, mcp-protocol-version",
+};
+
 /** "Sign in first", with where the app finds out how (RFC 9728). Any MCP app gets it, not only Claude (#281). */
 function unauthorized(origin: string): Response {
   return Response.json(
     { error: "invalid_token", error_description: "Connect this app to Dossier first." },
-    { status: 401, headers: { "www-authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/api/mcp", scope="${SCOPE}"` } },
+    {
+      status: 401,
+      headers: {
+        "www-authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/api/mcp", scope="${SCOPE}"`,
+        ...CORS_HEADERS,
+      },
+    },
   );
 }
 
+export function OPTIONS(): Response {
+  return new Response(null, { status: 204, headers: CORS_HEADERS });
+}
+
 async function handle(request: Request): Promise<Response> {
-  if (!(await connectorSince())) return new Response(null, { status: 404 });
+  if (request.method === "OPTIONS") return OPTIONS();
+  if (!(await connectorSince())) return new Response(null, { status: 404, headers: CORS_HEADERS });
   const origin = publicOrigin(request);
   const token = /^Bearer\s+(\S.*)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
   const access = await accessFor(token);
   if (!access) return unauthorized(origin);
   try {
-    return await handler.fetch(request, { authInfo: { token: token!, clientId: access.clientId, scopes: [SCOPE], extra: { origin, readOnly: access.readOnly } } });
+    const res = await handler.fetch(request, { authInfo: { token: token!, clientId: access.clientId, scopes: [SCOPE], extra: { origin, readOnly: access.readOnly } } });
+    for (const [key, value] of Object.entries(CORS_HEADERS)) {
+      res.headers.set(key, value);
+    }
+    return res;
   } catch (error) {
     logServerError(`MCP connector ${mcpUrl(origin)}`, error);
-    return Response.json({ jsonrpc: "2.0", error: { code: -32603, message: "Dossier couldn't answer that." }, id: null }, { status: 500 });
+    return Response.json(
+      { jsonrpc: "2.0", error: { code: -32603, message: "Dossier couldn't answer that." }, id: null },
+      { status: 500, headers: CORS_HEADERS },
+    );
   }
 }
 

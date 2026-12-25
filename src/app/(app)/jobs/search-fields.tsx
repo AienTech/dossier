@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import type { Country } from "@/lib/job-search/countries";
 import { currencyOfCountry } from "@/lib/job-search/currencies";
-import { EXPERIENCE_LEVELS, PAY_MIN_MOST, POSTED_WITHIN, RADII_KM, type JobSource, type RadiusKm, type SearchQuery } from "@/lib/job-search/search";
+import { EMPLOYMENT_TYPES, EXPERIENCE_LEVELS, PAY_MIN_MOST, POSTED_WITHIN, RADII_KM, type JobSource, type RadiusKm, type SearchQuery } from "@/lib/job-search/search";
 import { portalNames, sourceCovers, sourceInfo } from "@/lib/job-search/sources";
 
 // A search's fields, as Find jobs asks them (E14-6) and Settings → Job agent
@@ -68,7 +68,7 @@ export function SearchFields({
         onChange={(event) => onChange({ keywords: event.target.value })}
         onBlur={onBlur}
       />
-      <Input label="Where" value={value.place} placeholder="City or region" onChange={(event) => onChange({ place: event.target.value })} onBlur={onBlur} />
+      <Input label="Where" value={value.place} placeholder={sources.includes("FRANCETRAVAIL") ? "Ville, code postal ou département" : "City or region"} onChange={(event) => onChange({ place: event.target.value })} onBlur={onBlur} />
       <Select label="Country" value={value.country} hint={coverage.note} error={errors.country ?? coverage.error} onChange={(event) => onChange({ country: event.target.value })}>
         <option value="">Choose a country</option>
         {countries.map((country) => (
@@ -126,6 +126,24 @@ export function SearchFields({
           ))}
         </Select>
       )}
+      <Select
+        label="Employment type"
+        value={value.employmentType ?? "any"}
+        onChange={(event) => onChange({ employmentType: event.target.value as SearchQuery["employmentType"] })}
+      >
+        {EMPLOYMENT_TYPES.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </Select>
+      <Input
+        label="Exclude keywords"
+        placeholder="e.g. clearance, unpaid"
+        value={value.excludeKeywords ?? ""}
+        onChange={(event) => onChange({ excludeKeywords: event.target.value || undefined })}
+        onBlur={onBlur}
+      />
       <PayFields value={value} onChange={onChange} onBlur={onBlur} />
     </>
   );
@@ -190,7 +208,15 @@ export function RemoteOnlyField({ value, onChange, sources }: { value: SearchQue
       label="Remote only"
       checked={value.remoteOnly}
       onChange={(event) => onChange({ remoteOnly: event.target.checked })}
-      hint={sources.includes("ADZUNA") && value.remoteOnly ? "Adzuna has no remote filter, so this adds “remote” to your search." : undefined}
+      hint={
+        !value.remoteOnly
+          ? undefined
+          : sources.includes("ADZUNA")
+            ? "Adzuna has no remote filter, so this adds “remote” to your search."
+            : sources.includes("FRANCETRAVAIL")
+              ? "France Travail has no remote filter, so this adds “télétravail” to your search."
+              : undefined
+      }
     />
   );
 }

@@ -93,6 +93,14 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             maxScores: settings.agentMaxScores,
             maxDrafts: settings.agentMaxDrafts,
             autoDraft: settings.agentAutoDraft,
+            aiProvider: settings.agentAiProvider,
+            aiModel: settings.agentAiModel,
+            batchProcessing: settings.agentBatchProcessing,
+            batchSize: settings.agentBatchSize,
+            excludeKeywords: settings.agentExcludeKeywords,
+            excludeCompanies: settings.agentExcludeCompanies,
+            minSalary: settings.agentMinSalary,
+            requireSalary: settings.agentRequireSalary,
           }}
           searches={await listAgentSearches()}
           suggestedQuery={(await loadSearch())?.query}
@@ -133,13 +141,13 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         </>
       ) : section === "connector" ? (
         <ConnectorSection
-          initial={{ on: settings.connectorEnabledAt !== null, redirects: settings.connectorRedirects, tokens: await listPersonalTokens() }}
+          initial={{ on: settings.connectorEnabledAt !== null, redirects: settings.connectorRedirects, refused: settings.connectorRefused, tokens: await listPersonalTokens() }}
           address={mcpUrl(env.DOSSIER_PUBLIC_URL ?? (await requestOrigin()))}
           inDesktopApp={isDesktopApp()}
         />
       ) : section === "data" ? (
         <DataSection
-          hasApiKey={[settings.apiKeyEnc, settings.jsearchKeyEnc, settings.adzunaKeyEnc].some((key) => key !== null) || Object.keys(settings.portalKeysEnc).length > 0}
+          hasApiKey={[settings.apiKeyEnc, settings.jsearchKeyEnc, settings.adzunaKeyEnc, settings.franceTravailSecretEnc].some((key) => key !== null) || Object.keys(settings.portalKeysEnc).length > 0}
           exportName={exportFileName()}
           backups={{
             on: settings.nightlyBackup,

@@ -2,11 +2,12 @@ import "server-only";
 
 import { z } from "zod";
 
-import { Tone } from "@/generated/prisma/enums";
+import { AiProvider, Tone } from "@/generated/prisma/enums";
 import { getAiProvider } from "@/lib/ai";
 import { loadTaskOptions } from "@/lib/ai/task-options";
 import { tailorResume, writeCoverLetter } from "@/lib/ai/tasks";
 import { extractedSchema, matchSchema, trimmedSchema, unitsSchema } from "@/lib/application-data";
+import { formatAuditGuidance, preApplicationAuditSchema } from "@/lib/pre-application-audit";
 import { loadProfile } from "@/lib/profile-data";
 import { chooseForResume } from "@/lib/resume-choice";
 import { withoutSectionsOff } from "@/lib/resume-sections";
@@ -39,6 +40,14 @@ export const writeDocumentsJob = defineJob({
     write: z.enum(DOCUMENTS_TO_WRITE).default("both"),
     /** The profile it's tailored from (E24-6); the first when it's missing. */
     profileId: z.string().min(1).optional(),
+    /** Optional provider override. */
+    provider: z.enum(AiProvider).nullable().optional(),
+    /** Optional model override for the selected or active AI provider. */
+    model: z.string().nullable().optional(),
+    /** Optional pre-application weakness & readiness audit report to guide tailoring. */
+    audit: preApplicationAuditSchema.nullable().optional(),
+    /** Optional takeaways from past rejected applications. */
+    pastLearnings: z.array(z.string()).optional(),
   }),
   result: z.object({
     resume: unitsSchema,
@@ -48,13 +57,22 @@ export const writeDocumentsJob = defineJob({
     letter: unitsSchema,
     letterWith: z.string(),
   }),
-  async run({ posting, extracted, match, tone, note, write, profileId }, { step, signal }) {
+  async run({ posting, extracted, match, tone, note, write, profileId, provider: providerOverride, model: modelOverride, audit, pastLearnings }, { step, signal }) {
     await step(write === "letter" ? WRITE_DOCUMENTS_STEPS[1] : WRITE_DOCUMENTS_STEPS[0]);
-    const [provider, options, fullProfile, settings] = await Promise.all([getAiProvider(), loadTaskOptions(), loadProfile(profileId), loadProfileSettings(profileId)]);
+    const [provider, options, fullProfile, settings] = await Promise.all([
+      getAiProvider(providerOverride, modelOverride),
+      loadTaskOptions(),
+      loadProfile(profileId),
+      loadProfileSettings(profileId),
+    ]);
     // A section that's off on the base resume isn't written about (#297).
     const profile = withoutSectionsOff(fullProfile, settings.resumeSections);
-    // "Anything I should know?" is the application's first fact (APP-15).
-    const facts = note.trim() ? [note.trim()] : [];
+    // "Anything I should know?" is the application's first fact (APP-15), followed by pre-application audit guidance and past rejection learnings.
+    const facts = [
+      ...(note.trim() ? [note.trim()] : []),
+      ...(audit ? formatAuditGuidance(audit) : []),
+      ...(pastLearnings?.length ? [`Lessons from past rejected applications to apply here: ${pastLearnings.join(" | ")}`] : []),
+    ];
     const skipped = { data: [], promptVersion: "" };
     // Which projects and section items go on the resume (E36-13): chosen in code, and the model writes only about those.
     const choice = chooseForResume(profile, { extracted, match, posting }, { projects: settings.projectsOnResume, items: settings.sectionItemsOnResume });

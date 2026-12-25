@@ -36,6 +36,8 @@ export type PortalView = Pick<SourceInfo, "name" | "description" | "tag" | "keyU
 /** What the Job search section starts from (E14-4, E22-3): the portals this server offers. */
 export type JobSearchSettingsView = {
   portals: PortalView[];
+  /** France Travail's client ID, which isn't a secret, and the state of its secret. */
+  francetravail?: { clientId: string; keyState: JobKeyState };
   /** The FreeHire it searches: "freehire.me", or a self-hosted one's host (DOSSIER_FREEHIRE_URL). */
   freehire: { host: string };
 };
@@ -95,8 +97,48 @@ function infoOf(config: PortalConfig): SourceInfo {
   };
 }
 
-/** Each built-in source, as its config (src/lib/portals/built-in) describes it. */
-export const SOURCE_INFO: Readonly<Record<string, SourceInfo>> = Object.fromEntries(BUILT_IN_PORTALS.map((config) => [config.id, infoOf(config)]));
+/** Each built-in source, as its config (src/lib/portals/built-in) describes it, plus custom sources. */
+export const SOURCE_INFO: Readonly<Record<string, SourceInfo>> = {
+  ...Object.fromEntries(BUILT_IN_PORTALS.map((config) => [config.id, infoOf(config)])),
+  FRANCETRAVAIL: {
+    name: "France Travail",
+    description:
+      "France's public employment service, through its official API: most jobs in France, with full postings. Place: a city, a postcode or a département number.",
+    tag: "France only · free, client ID and secret · official",
+    keyUrl: "https://francetravail.io",
+    quotaPeriod: null,
+    attribution: "Source : France Travail",
+    attributionLink: { home: "https://candidat.francetravail.fr", local: /^candidat\.francetravail\.fr$/ },
+    countries: ["fr"],
+    radius: true,
+    kinds: ["any"],
+  },
+  WTTJ: {
+    name: "Welcome to the Jungle",
+    description: "Tech, startup and digital jobs in France and Europe, with full descriptions and company culture profiles.",
+    tag: "France & Europe · free, no key · tech & startups",
+    keyUrl: null,
+    quotaPeriod: null,
+    attribution: "Jobs by Welcome to the Jungle",
+    attributionLink: { home: "https://www.welcometothejungle.com", local: /^www\.welcometothejungle\.com$/ },
+    countries: ["fr", "be", "es", "gb", "de", "ch", "cz", "pt"],
+    radius: false,
+    kinds: ["tech"],
+  },
+  STARTUPS: {
+    name: "Startup career pages",
+    description:
+      "The open roles of the startups on your Startups screen, read from their own job boards (Greenhouse, Lever, Ashby, Workable, Recruitee, SmartRecruiters, Welcome to the Jungle).",
+    tag: "Your Startups list · free, no key · searched on your server",
+    keyUrl: null,
+    quotaPeriod: null,
+    attribution: null,
+    attributionLink: null,
+    countries: null,
+    radius: false,
+    kinds: ["tech"],
+  },
+};
 
 /**
  * A portal the user added (E23-3), as the browser gets to know it: plain

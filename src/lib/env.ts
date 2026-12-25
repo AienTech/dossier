@@ -10,9 +10,9 @@ const SECRET_MIN_LENGTH = 32;
 const GENERATE_SECRET = "for example the output of `openssl rand -base64 32`";
 const HASH_PASSWORD = "Make one with `docker run --rm -it ghcr.io/aientech/dossier hash-password`";
 
-const AI_PROVIDERS = ["local", "openai", "anthropic", "mistral", "lmstudio"] as const;
-const JOB_SOURCE_NAMES = ["jsearch", "adzuna", "arbeitsagentur", "freehire", "off"] as const;
-const SCORER_NAMES = ["ai", "jev", "openai-decisions", "openrouter"] as const;
+export const AI_PROVIDERS = ["local", "openai", "anthropic", "mistral", "lmstudio", "google", "neuralwatt"] as const;
+export const JOB_SOURCE_NAMES = ["francetravail", "wttj", "jsearch", "adzuna", "arbeitsagentur", "freehire", "startups", "off"] as const;
+export const SCORER_NAMES = ["ai", "jev", "openai-decisions", "openrouter"] as const;
 
 // An empty value (`DOSSIER_AI_KEY=` in .env) counts as unset.
 const unsetIfEmpty = (value: unknown) =>
@@ -88,6 +88,12 @@ const schema = z.object({
       .toLowerCase()
       .pipe(z.enum(["on", "off"], { error: (issue) => `DOSSIER_TELEMETRY must be on or off (got "${String(issue.input)}").` })),
   ),
+  // Your Tailscale login: `tailscale serve` then signs you in without the password (auth/tailscale.ts).
+  DOSSIER_TAILSCALE_USER: optional(z.string().trim().toLowerCase()),
+  // The one other site that may show Dossier inside a page of its own (csp.ts).
+  DOSSIER_FRAME_ANCESTOR: optional(
+    z.url({ protocol: /^https$/, error: "DOSSIER_FRAME_ANCESTOR must be an https:// address." }).transform((url) => new URL(url).origin),
+  ),
   DOSSIER_AI_PROVIDER: optional(
     z.enum(AI_PROVIDERS, {
       error: (issue) =>
@@ -129,6 +135,9 @@ const schema = z.object({
   ),
   DOSSIER_ADZUNA_APP_ID: optional(z.string()),
   DOSSIER_ADZUNA_KEY: optional(z.string()),
+  // France Travail (francetravail.io): an application subscribed to "Offres d'emploi v2".
+  DOSSIER_FRANCETRAVAIL_CLIENT_ID: optional(z.string()),
+  DOSSIER_FRANCETRAVAIL_CLIENT_SECRET: optional(z.string()),
   // FreeHire origin; unset uses https://freehire.me. Point at a self-hosted
   // FreeHire, or leave unset for the public catalogue.
   DOSSIER_FREEHIRE_URL: optional(
@@ -201,6 +210,8 @@ const schema = z.object({
   DOSSIER_TYPESAFE_TEST_BASE_URL: optional(
     z.url({ protocol: /^https?$/, error: "DOSSIER_TYPESAFE_TEST_BASE_URL must be an http:// or https:// URL." }),
   ),
+  /** Where the job agent runs: "in-process" (default) or "external" (isolated agent-worker container). */
+  DOSSIER_AGENT_WORKER: optional(z.enum(["in-process", "external"])),
 }).check((context) => {
   if (context.value.DOSSIER_JOBS_SOURCE === "arbeitsagentur" && context.value.DOSSIER_JOBS_ARBEITSAGENTUR === "off") {
     context.issues.push({

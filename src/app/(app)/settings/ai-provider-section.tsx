@@ -85,6 +85,7 @@ export function AiProviderSection({ initial, scoring }: { initial: AiSettingsVie
   const [baseUrl, setBaseUrl] = useState(initial.baseUrl);
   const [model, setModel] = useState(initial.model);
   const [keyState, setKeyState] = useState(initial.keyState);
+  const [presets, setPresets] = useState(initial.presets ?? {});
   const [keyEnding, setKeyEnding] = useState(initial.keyEnding);
   const [replacingKey, setReplacingKey] = useState(false);
   const [keyInput, setKeyInput] = useState("");
@@ -130,6 +131,14 @@ export function AiProviderSection({ initial, scoring }: { initial: AiSettingsVie
     const result = await track(api.save(value));
     if (result.ok) {
       setKeyState(result.data.keyState);
+      setPresets((prev) => ({
+        ...prev,
+        [value.provider]: {
+          baseUrl: value.baseUrl,
+          model: value.model,
+          keyState: result.data.keyState,
+        },
+      }));
       setKeyEnding(result.data.keyEnding);
       if (result.data.keyRemoved) toast("The saved key was for another server, so it's removed. Enter the key for this one.");
       // A different server may offer different models.
@@ -150,9 +159,20 @@ export function AiProviderSection({ initial, scoring }: { initial: AiSettingsVie
 
   const chooseProvider = (next: AiProvider) => {
     const nextOption = providerOption(next);
+    const nextPreset = presets[next];
+    const nextUrl = nextPreset?.baseUrl ?? nextOption.defaultUrl;
+    const nextModel = nextPreset?.model ?? nextOption.defaultModel;
+    const nextKey = nextPreset?.keyState ?? (nextOption.apiKey ? "none" : "none");
+
+    setPresets((prev) => ({
+      ...prev,
+      [provider]: { baseUrl, model, keyState },
+    }));
+
     setProvider(next);
-    setBaseUrl(nextOption.defaultUrl);
-    setModel(nextOption.defaultModel);
+    setBaseUrl(nextUrl);
+    setModel(nextModel);
+    setKeyState(nextKey);
     setOtherModel(false);
     setUrlLeft(false);
     setKeyInput("");
@@ -165,6 +185,10 @@ export function AiProviderSection({ initial, scoring }: { initial: AiSettingsVie
     const result = toastResult(await track(api.saveKey({ provider, change })));
     if (!result.ok) return;
     setKeyState(result.data.keyState);
+    setPresets((prev) => ({
+      ...prev,
+      [provider]: { baseUrl, model, keyState: result.data.keyState },
+    }));
     setKeyEnding(result.data.keyEnding);
     setKeyInput("");
     setReplacingKey(false);

@@ -4,17 +4,21 @@ import { createHash } from "node:crypto";
 
 import { z } from "zod";
 
-import { ApplicationStatus, JobStatus, Tone } from "@/generated/prisma/enums";
+import { Prisma } from "@/generated/prisma/client";
+import { AiProvider, ApplicationStatus, JobStatus, Tone } from "@/generated/prisma/enums";
 import { DOCUMENTS_TO_WRITE } from "@/lib/settings";
 import { action, ActionError } from "@/lib/action";
 import { createDraftApplication, createTrackedApplication } from "@/lib/application-create";
 import { matchSchema } from "@/lib/application-data";
 import { handOffPastedPosting } from "@/lib/connector/handoff";
 import { readPostingJob } from "@/lib/jobs/read-posting";
+import { auditPreApplicationJob } from "@/lib/jobs/audit-pre-application";
 import { scorePastedPostingJob } from "@/lib/jobs/score-posting";
 import { startJob } from "@/lib/jobs/runner";
 import { writeApplicationJob, writeApplicationJobKey } from "@/lib/jobs/write-application";
 import { fetchPosting } from "@/lib/posting-fetch";
+import { preApplicationAuditSchema } from "@/lib/pre-application-audit";
+import { rejectionAnalysisSchema } from "@/lib/rejection-analysis";
 import { companyKey } from "@/lib/dedupe";
 import { PASTED_SOURCE } from "@/lib/job-search/sources";
 import { saveScore } from "@/lib/posting-scores";
@@ -84,6 +88,27 @@ export const startScoringPosting = action(
   },
 );
 
+/** Pre-application weakness & readiness audit before generating resume, cover letter, and email. */
+export const startAuditingApplication = action(
+  z.object({
+    posting: z.string().trim().min(1).max(100_000),
+    details: detailsSchema.pick({ title: true, company: true, location: true }),
+    note: z.string().max(2000).optional(),
+    provider: z.enum(AiProvider).nullable().optional(),
+    model: z.string().nullable().optional(),
+  }),
+  ({ posting, details, note, provider, model }) =>
+    startJob(auditPreApplicationJob, {
+      posting,
+      title: details.title,
+      company: details.company,
+      location: details.location,
+      note,
+      provider,
+      model,
+    }),
+);
+
 const STALE = "That reading of the posting is no longer available. Read the posting again.";
 
 /** The finished job that read the posting, with its input and result. */
@@ -116,6 +141,9 @@ export const startWritingApplication = action(
     postingId: z.string().min(1).max(100).nullish(),
     /** The startup it was started from on Startups (#222). */
     startupId: z.string().min(1).max(100).nullish(),
+    provider: z.enum(AiProvider).nullable().optional(),
+    model: z.string().nullable().optional(),
+    audit: preApplicationAuditSchema.nullable().optional(),
   }),
   async ({ readJobId, details, match, tone, note, write, language, knownGaps, postingUrl, postingId, startupId }) => {
     const reading = await finishedReading(readJobId);

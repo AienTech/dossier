@@ -12,6 +12,10 @@ import type { RequestContext } from "./adapter";
 import { cached, remember } from "./cache";
 import { JobSearchError, jobSearchError } from "./errors";
 import { fitsExperience } from "./experience";
+import { fitsEmploymentType, matchesExclusion } from "./posting-filters";
+import { francetravail } from "./francetravail";
+import { startups } from "./startups";
+import { wttj } from "./wttj";
 import { fitsPay, postingKey, type FoundPosting, type JobSource, type SearchPage, type SearchQuery } from "./search";
 import { sourceCovers } from "./sources";
 
@@ -23,8 +27,17 @@ import { sourceCovers } from "./sources";
 export type { RequestContext } from "./adapter";
 export { JobSearchError } from "./errors";
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const CUSTOM_ADAPTERS: Partial<Record<string, { search: (query: SearchQuery, credentials: any, next: string | null, context?: RequestContext) => Promise<SearchPage>; details: (posting: FoundPosting, credentials: any, context?: RequestContext) => Promise<string | null>; test: (credentials: any, context?: RequestContext) => Promise<void> }>> = {
+  FRANCETRAVAIL: francetravail,
+  WTTJ: wttj,
+  STARTUPS: startups,
+};
+
 /** Every portal runs on the portal engine (E22-2), a built-in or one the user added (E23-3); its credentials are its fields' values. */
 function adapterFor(source: JobSource) {
+  const custom = CUSTOM_ADAPTERS[source];
+  if (custom) return custom;
   const adapter = portalAdapterFor(source);
   if (!adapter) throw jobSearchError("off", source);
   return adapter;
@@ -58,9 +71,17 @@ export async function searchPostings(
   const hit = cached<SearchPage>(key);
   if (hit) return hit;
   const found = await logged(() => adapter.search(query, credentials, next, context));
-  // Postings clearly for another level go (public issue 59); ones that don't say stay.
-  // So do those that pay under what the search asks for (E37-4): they never enter Positions, and so are never scored.
-  const page = { ...found, postings: found.postings.filter((posting) => fitsExperience(posting, query) && fitsPay(posting, query)) };
+  // Postings clearly for another level, pay, or type go (public issue 59, E37-4); ones that don't say stay.
+  const page = {
+    ...found,
+    postings: found.postings.filter(
+      (posting) =>
+        fitsExperience(posting, query) &&
+        fitsPay(posting, query) &&
+        fitsEmploymentType(posting, query) &&
+        !matchesExclusion(posting, { excludeKeywords: query.excludeKeywords }),
+    ),
+  };
   remember(key, page);
   return page;
 }

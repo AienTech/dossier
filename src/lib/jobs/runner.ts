@@ -52,11 +52,25 @@ export type JobView<R = unknown> = {
   result: R | null;
 };
 
-const JOB_MESSAGES = {
+export const JOB_MESSAGES = {
   failed: "Something went wrong while working on this. Try again.",
   interrupted: "Dossier restarted before this finished. Try again.",
   cancelled: "Cancelled.",
 } as const;
+
+export const EXTERNAL_AGENT_JOB_TYPES = ["agent-scan", "agent-draft"] as const;
+
+export function isExternalAgentWorker(): boolean {
+  return process.env.DOSSIER_AGENT_WORKER === "external";
+}
+
+export function isExternalAgentJobType(type: string): boolean {
+  return isExternalAgentWorker() && (EXTERNAL_AGENT_JOB_TYPES as readonly string[]).includes(type);
+}
+
+export function isJobRunningInProcess(id: string): boolean {
+  return state.running.has(id) || state.queue.includes(id);
+}
 
 /** Jobs at once: local models do best with one request at a time (PRD §11). */
 const LOCAL_CONCURRENCY = 1;
@@ -134,7 +148,7 @@ export async function startJob<I, R>(
     select: { id: true },
   });
   if (definition.beside) besideJobs().add(job.id);
-  enqueue(job.id);
+  if (!isExternalAgentJobType(definition.type)) enqueue(job.id);
   return job.id;
 }
 
@@ -149,7 +163,8 @@ export async function retryJob(id: string): Promise<boolean> {
   });
   if (count === 0) return false;
   await notify(id);
-  enqueue(id);
+  const job = await prisma.job.findUnique({ where: { id }, select: { type: true } });
+  if (!job || !isExternalAgentJobType(job.type)) enqueue(id);
   return true;
 }
 
@@ -161,7 +176,18 @@ export async function cancelJob(id: string): Promise<void> {
     await finish(id, { status: JobStatus.FAILED, error: JOB_MESSAGES.cancelled });
     return;
   }
-  state.running.get(id)?.abort();
+  const running = state.running.get(id);
+  if (running) {
+    running.abort();
+    return;
+  }
+  if (isExternalAgentWorker()) {
+    const job = await prisma.job.findFirst({
+      where: { id, status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] }, type: { in: [...EXTERNAL_AGENT_JOB_TYPES] } },
+      select: { id: true },
+    });
+    if (job) await finish(id, { status: JobStatus.FAILED, error: JOB_MESSAGES.cancelled });
+  }
 }
 
 /** Stops every queued or running job that works on an application, e.g. before it's deleted. */
@@ -288,7 +314,10 @@ async function execute(id: string, controller: AbortController): Promise<void> {
  */
 export async function recoverInterruptedJobs(): Promise<number> {
   const { count } = await prisma.job.updateMany({
-    where: { status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] } },
+    where: {
+      status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] },
+      ...(isExternalAgentWorker() ? { type: { notIn: [...EXTERNAL_AGENT_JOB_TYPES] } } : {}),
+    },
     data: { status: JobStatus.FAILED, error: JOB_MESSAGES.interrupted, finishedAt: new Date() },
   });
   return count;

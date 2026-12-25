@@ -6,8 +6,8 @@ import { announcementFeedSchema } from "@/lib/announcements/contract";
 import { JOB_SOURCES, JSEARCH_HOSTS } from "@/lib/job-search/search";
 import { setupGuideSchema } from "@/lib/setup-guide";
 import { SCORERS } from "@/lib/scoring/scorers";
-import { startupsRefreshSchema } from "@/lib/startups/types";
-import { AGENT_MAX_SLOTS_PER_RUN } from "@/lib/agent/limits";
+import { startupJobsRunSchema, startupsRefreshSchema } from "@/lib/startups/types";
+import { AGENT_MAX_SLOTS_PER_RUN, AGENT_MAX_SOURCE_REQUESTS_PER_DAY } from "@/lib/agent/limits";
 import { guidanceSettingSchema } from "@/lib/ai/guidance";
 import { AI_TIMEOUT_LIMITS } from "@/lib/ai/provider-options";
 import { COVERS, coversFromScore, type Covers } from "@/lib/posting-coverage";
@@ -152,6 +152,27 @@ const settingsSchema = z.object({
   model: z.string().nullable().catch(null),
   /** Encrypted with a key derived from DOSSIER_SECRET (E6-2); never sent to the client. */
   apiKeyEnc: z.string().nullable().catch(null),
+  /** Per-provider saved keys (SET-1): switching provider restores the saved key instead of losing it. */
+  apiKeyEncOPENAI: z.string().nullable().catch(null),
+  apiKeyEncANTHROPIC: z.string().nullable().catch(null),
+  apiKeyEncMISTRAL: z.string().nullable().catch(null),
+  apiKeyEncLMSTUDIO: z.string().nullable().catch(null),
+  apiKeyEncGOOGLE: z.string().nullable().catch(null),
+  apiKeyEncNEURALWATT: z.string().nullable().catch(null),
+  baseUrlOPENAI: z.string().nullable().catch(null),
+  baseUrlANTHROPIC: z.string().nullable().catch(null),
+  baseUrlMISTRAL: z.string().nullable().catch(null),
+  baseUrlLOCAL: z.string().nullable().catch(null),
+  baseUrlLMSTUDIO: z.string().nullable().catch(null),
+  baseUrlGOOGLE: z.string().nullable().catch(null),
+  baseUrlNEURALWATT: z.string().nullable().catch(null),
+  modelOPENAI: z.string().nullable().catch(null),
+  modelANTHROPIC: z.string().nullable().catch(null),
+  modelMISTRAL: z.string().nullable().catch(null),
+  modelLOCAL: z.string().nullable().catch(null),
+  modelLMSTUDIO: z.string().nullable().catch(null),
+  modelGOOGLE: z.string().nullable().catch(null),
+  modelNEURALWATT: z.string().nullable().catch(null),
   /** How long one AI request may take, in seconds (public issue 118); null for DOSSIER_AI_TIMEOUT_SECONDS's, or the provider's own. */
   aiTimeoutSeconds: z.coerce.number().int().min(AI_TIMEOUT_LIMITS.min).max(AI_TIMEOUT_LIMITS.max).nullable().catch(null),
   /** "Thinking" (E37-7, public issue 181): as the server decides, or Off, for an OpenAI-compatible server or a local model that speaks its API. */
@@ -231,6 +252,9 @@ const settingsSchema = z.object({
   jsearchHost: z.enum(JSEARCH_HOSTS).catch("openwebninja"),
   adzunaAppId: z.string().nullable().catch(null),
   adzunaKeyEnc: z.string().nullable().catch(null),
+  /** France Travail's client ID, which isn't a secret, and its client secret, encrypted like the other keys. */
+  franceTravailClientId: z.string().nullable().catch(null),
+  franceTravailSecretEnc: z.string().nullable().catch(null),
   /** When "I understand" was ticked under the Bundesagentur für Arbeit's note (#223); its searches wait for it. */
   arbeitsagenturAcceptedAt: z.iso.datetime().nullable().catch(null),
   // Scoring (#274): what Score in Find jobs and the job agent score postings
@@ -255,8 +279,23 @@ const settingsSchema = z.object({
   /** The most postings a run scores, and the most drafts it prepares on its own. */
   agentMaxScores: z.coerce.number().int().min(1).max(30).catch(15),
   agentMaxDrafts: z.coerce.number().int().min(0).max(10).catch(3),
+  /** Which AI provider and model the job agent uses for scoring; null means default AI provider. */
+  agentAiProvider: z.enum(AiProvider).nullable().catch(null),
+  agentAiModel: z.string().nullable().catch(null),
+  /** Whether the job agent runs scoring in concurrent batches rather than sequentially. */
+  agentBatchProcessing: flag(false),
+  /** How many postings to score concurrently in a batch (default 5). */
+  agentBatchSize: z.coerce.number().int().min(1).max(10).catch(5),
   /** Whether a run prepares drafts for its best postings, or only scores them (off by default, #197). */
   agentAutoDraft: flag(false),
+  /** Excluded keywords (comma-separated): postings whose title or description matches are skipped before scoring. */
+  agentExcludeKeywords: z.string().catch(""),
+  /** Excluded companies (comma-separated): postings from these companies are skipped before scoring. */
+  agentExcludeCompanies: z.string().catch(""),
+  /** Minimum annual salary required; postings with disclosed pay below this are skipped. */
+  agentMinSalary: z.coerce.number().int().min(0).nullable().catch(null),
+  /** When true, postings that do not disclose compensation are skipped. */
+  agentRequireSalary: flag(false),
   /** The latest runs, newest first. They belong to the install: exports leave them out (INSTALL_SETTINGS). */
   agentRuns: json(z.array(agentRunSchema)).catch([]),
   // Startups (#222): when the screen was last opened, since the daily refresh
@@ -264,6 +303,8 @@ const settingsSchema = z.object({
   // to the install, not its data, so exports leave them out (INSTALL_SETTINGS).
   startupsViewedAt: z.iso.datetime().nullable().catch(null),
   startupsLastRefresh: json(startupsRefreshSchema).nullable().catch(null),
+  /** What the last "Find their jobs" on the Startups screen did. */
+  startupJobsLastRun: json(startupJobsRunSchema).nullable().catch(null),
   /** "Check for updates daily" in Settings → About (update-check.ts). */
   updateCheck: flag(true),
   // The newest release the update check has seen, the UTC day it last
@@ -331,6 +372,8 @@ const settingsSchema = z.object({
   connectorEnabledAt: z.iso.datetime().nullable().catch(null),
   /** Other MCP apps' callback addresses, allowed like Claude's (#281). The install's too: an import must never add one. */
   connectorRedirects: stringList.catch([]),
+  /** Callback addresses apps last tried to register with that weren't allowed, newest first, for Settings to offer adding. */
+  connectorRefused: stringList.catch([]),
   // The browser's time zone as it last told the server, for work done
   // without a request, such as the inbox check (time-zone.ts). It belongs
   // to the install, not its data, so exports leave it out (INSTALL_SETTINGS).

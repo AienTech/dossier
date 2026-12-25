@@ -33,7 +33,7 @@ export const EXPORT_SCHEMA_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8
 /** The setting that holds the encrypted API key, which only this server can read. */
 const API_KEY_SETTING = "apiKeyEnc";
 /** The settings that hold encrypted keys, which only this server can read: never exported as they are. */
-export const SECRET_SETTINGS: readonly string[] = [API_KEY_SETTING, "jsearchKeyEnc", "adzunaKeyEnc", "portalKeysEnc", "scoringApiKeyEnc", ...SCORER_KEY_SETTINGS];
+export const SECRET_SETTINGS: readonly string[] = [API_KEY_SETTING, "jsearchKeyEnc", "adzunaKeyEnc", "franceTravailSecretEnc", "portalKeysEnc", "scoringApiKeyEnc", ...SCORER_KEY_SETTINGS];
 /** The settings that belong to this install rather than its data (the usage ping's and its consent, the update check's, the Google client and the browser's time zone): never exported, and kept by an import. */
 export const INSTALL_SETTINGS: readonly string[] = [
   "usagePingId",
@@ -50,6 +50,7 @@ export const INSTALL_SETTINGS: readonly string[] = [
   // When Startups was last opened and what its last refresh found (#222).
   "startupsViewedAt",
   "startupsLastRefresh",
+  "startupJobsLastRun",
   "latestVersion",
   "latestVersionUrl",
   // The AI connection test's last result (E34-1): this server's, against its own provider.
@@ -505,8 +506,8 @@ export const exportSchema = z.object({
   /** The AI provider's key in plain text, only when the user asked for it. */
   apiKey: text.optional(),
   /** The job sources' keys in plain text, likewise (E14-9). */
-  /** Before version 12: the JSearch and Adzuna keys. */
-  jobSourceKeys: z.object({ jsearch: text.optional(), adzuna: text.optional() }).optional(),
+  /** Before version 12: the JSearch, Adzuna, and France Travail keys. */
+  jobSourceKeys: z.object({ jsearch: text.optional(), adzuna: text.optional(), francetravail: text.optional() }).optional(),
   /** From version 12 (E22-3): each portal's secret fields, by portal and field, when keys are included. */
   portalKeys: z.record(z.string().max(40), z.record(z.string().max(40), text)).optional(),
   applications: z.array(application),

@@ -40,10 +40,28 @@ function providerFor(config: AiConfig): AIProvider {
       return new MistralProvider(baseUrl, apiKey, model, timeoutMs, recordUsage);
     case AiProvider.LMSTUDIO:
       return new LmStudioProvider(baseUrl, apiKey, model, timeoutMs, recordUsage);
+    case AiProvider.GOOGLE:
+      return new OpenAICompatibleProvider("GOOGLE", baseUrl, apiKey, model, timeoutMs, recordUsage);
+    case AiProvider.NEURALWATT:
+      return new OpenAICompatibleProvider("NEURALWATT", baseUrl, apiKey, model, timeoutMs, recordUsage);
   }
 }
 
-/** The provider configured in Settings, or by the DOSSIER_AI_* variables. */
-export async function getAiProvider(): Promise<AIProvider> {
-  return createProvider(await loadAiConfig());
+/** The provider configured in Settings, or by the DOSSIER_AI_* variables, with optional provider and model overrides. */
+export async function getAiProvider(
+  providerOrModel?: AiProvider | string | null,
+  modelOverride?: string | null,
+): Promise<AIProvider> {
+  let provider: AiProvider | null = null;
+  let model: string | null = null;
+
+  if (typeof providerOrModel === "string" && !Object.values(AiProvider).includes(providerOrModel as AiProvider)) {
+    model = providerOrModel;
+  } else {
+    provider = (providerOrModel as AiProvider) || null;
+    model = modelOverride || null;
+  }
+
+  const config = await loadAiConfig(provider, model);
+  return createProvider(config);
 }

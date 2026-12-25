@@ -41,7 +41,7 @@ export type ErrorInfo = { name: string; quotaPeriod: string | null; keyWords: st
 /** The error for `problem` with `source`, worded for the screen; `info` for a portal that isn't listed (a config being tried). */
 export function jobSearchError(problem: JobSearchProblem, source: string, { country = "", detail, info }: { country?: string; detail?: string; info?: ErrorInfo } = {}) {
   const { name, quotaPeriod } = info ?? sourceInfo(source);
-  const keyWords = info?.keyWords ?? (source === "ADZUNA" ? "app ID and key" : "key");
+  const keyWords = info?.keyWords ?? (source === "ADZUNA" ? "app ID and key" : source === "FRANCETRAVAIL" ? "client ID and secret" : "key");
   const message = {
     off: `${name} isn't offered on this server. Choose another source in Settings → Job search.`,
     "not-accepted": `Read the note about ${name} and tick “I understand” before Dossier searches it.`,

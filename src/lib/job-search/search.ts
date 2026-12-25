@@ -60,6 +60,17 @@ export const EXPERIENCE_LEVELS = [
 export type ExperienceLevel = (typeof EXPERIENCE_LEVELS)[number]["value"];
 const LEVEL_VALUES = EXPERIENCE_LEVELS.map((option) => option.value) as [ExperienceLevel, ...ExperienceLevel[]];
 
+/** The employment type a search asks for. */
+export const EMPLOYMENT_TYPES = [
+  { value: "any", label: "Any type" },
+  { value: "fulltime", label: "Full-time" },
+  { value: "parttime", label: "Part-time" },
+  { value: "contract", label: "Contract" },
+  { value: "internship", label: "Internship" },
+] as const;
+export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number]["value"];
+const EMPLOYMENT_VALUES = EMPLOYMENT_TYPES.map((option) => option.value) as [EmploymentType, ...EmploymentType[]];
+
 /** The most "Pays at least" can be: past this it's a typing mistake. */
 export const PAY_MIN_MOST = 100_000_000;
 
@@ -80,6 +91,10 @@ export const searchQuerySchema = z.object({
   postedWithin: z.enum(POSTED_VALUES),
   /** Missing in searches from before 1.12.0, which means any. */
   experience: z.enum(LEVEL_VALUES).optional(),
+  /** Employment type filter. */
+  employmentType: z.enum(EMPLOYMENT_VALUES).optional(),
+  /** Excluded keywords (comma-separated negative filter). */
+  excludeKeywords: z.string().trim().max(300).optional(),
   /** The highest level, when the search asks for a range from `experience` (E24-6), such as a profile's "Senior to Lead or director". */
   experienceTo: z.enum(LEVEL_VALUES).optional(),
   /** "Pays at least" (E37-4, public issue 113): an amount a year, in the currency of the country searched. Missing for any. */
@@ -123,6 +138,10 @@ export function payAskedLabel(query: Pick<SearchQuery, "payMin" | "country">): s
 /** The level a search asks for, the lowest of a range, or null for any. */
 export const experienceAskedFor = (query: Pick<SearchQuery, "experience">): Exclude<ExperienceLevel, "any"> | null =>
   query.experience && query.experience !== "any" ? query.experience : null;
+
+/** The employment type a search asks for, or null for any. */
+export const employmentTypeAskedFor = (query: Pick<SearchQuery, "employmentType">): Exclude<EmploymentType, "any"> | null =>
+  query.employmentType && query.employmentType !== "any" ? query.employmentType : null;
 
 /** The levels a search asks for (E24-6): one, a range from `experience` to `experienceTo`, or null for any. */
 export function experienceRangeAskedFor(query: Pick<SearchQuery, "experience" | "experienceTo">): Exclude<ExperienceLevel, "any">[] | null {
@@ -329,8 +348,10 @@ export function queryFromParams(params: Record<string, string | string[] | undef
   const radius = Number(one(params.radius));
   const posted = POSTED_VALUES.find((value) => value === one(params.posted));
   const level = LEVEL_VALUES.find((value) => value === one(params.level));
+  const type = EMPLOYMENT_VALUES.find((value) => value === one(params.type));
   const levelTo = LEVEL_VALUES.find((value) => value === one(params.levelTo));
   const country = one(params.country).trim().toLowerCase();
+  const exclude = one(params.exclude).trim();
   return {
     keywords: keywords.slice(0, 200),
     place: one(params.where).trim().slice(0, 200),
@@ -339,6 +360,8 @@ export function queryFromParams(params: Record<string, string | string[] | undef
     remoteOnly: one(params.remote) === "1",
     postedWithin: posted ?? "any",
     ...(level && level !== "any" ? { experience: level } : {}),
+    ...(type && type !== "any" ? { employmentType: type } : {}),
+    ...(exclude ? { excludeKeywords: exclude.slice(0, 300) } : {}),
     ...(level && level !== "any" && levelTo && levelTo !== "any" && levelTo !== level ? { experienceTo: levelTo } : {}),
     ...payFromParams(params),
   };
@@ -539,6 +562,9 @@ export function searchHref(query: SearchQuery): string {
     params.set("level", levels[0]);
     if (levels.length > 1) params.set("levelTo", levels.at(-1)!);
   }
+  const type = employmentTypeAskedFor(query);
+  if (type) params.set("type", type);
+  if (query.excludeKeywords) params.set("exclude", query.excludeKeywords);
   if (query.payMin) {
     params.set("pay", String(query.payMin));
     if (query.payReach) params.set("payTop", "1");

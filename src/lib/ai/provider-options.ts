@@ -57,6 +57,8 @@ export const PROVIDER_OPTIONS: readonly {
     local: false,
     defaultUrl: "",
     urlPlaceholder: "https://api.openai.com/v1",
+    urlHint:
+      "For Google Gemini: use https://generativelanguage.googleapis.com/v1beta/openai/ with your Google AI Studio API key.",
     defaultModel: "",
     apiKey: { label: "API key" },
   },
@@ -82,6 +84,30 @@ export const PROVIDER_OPTIONS: readonly {
     defaultUrl: "https://api.mistral.ai/v1",
     urlPlaceholder: "https://api.mistral.ai/v1",
     defaultModel: "mistral-small-2603",
+    apiKey: { label: "API key" },
+  },
+  {
+    value: AiProvider.GOOGLE,
+    name: "Google",
+    vendor: "Google",
+    description: "Gemini models through your Google AI Studio API key.",
+    tag: "Hosted · fast · generous free tier",
+    local: false,
+    defaultUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    urlPlaceholder: "https://generativelanguage.googleapis.com/v1beta/openai",
+    defaultModel: "gemini-2.5-flash",
+    apiKey: { label: "API key" },
+  },
+  {
+    value: AiProvider.NEURALWATT,
+    name: "NeuralWatt",
+    vendor: "NeuralWatt",
+    description: "Models through your NeuralWatt API endpoint and key.",
+    tag: "Hosted · high-performance",
+    local: false,
+    defaultUrl: "https://api.neuralwatt.com/v1",
+    urlPlaceholder: "https://api.neuralwatt.com/v1",
+    defaultModel: "neuralwatt-fast",
     apiKey: { label: "API key" },
   },
 ];
@@ -110,12 +136,20 @@ export const API_KEY_UNREADABLE = "Your saved API key can't be read. Please ente
 /** What Settings may know about the API key: never the key itself. */
 export type KeyState = "none" | "set" | "unreadable" | "env";
 
+/** Preset settings for a single provider. */
+export type ProviderPreset = {
+  baseUrl: string;
+  model: string;
+  keyState: KeyState;
+};
+
 /** What the AI provider section starts from. */
 export type AiSettingsView = {
   provider: AiProvider;
   baseUrl: string;
   model: string;
   keyState: KeyState;
+  presets?: Partial<Record<AiProvider, ProviderPreset>>;
   /** The saved key's last four characters (ST4), or null. */
   keyEnding: string | null;
   /** The last connection test of what's chosen (E34-1), or null. */

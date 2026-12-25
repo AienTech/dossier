@@ -56,12 +56,16 @@ export type JobSearchConfig = {
   portals: PortalSetup[];
   /** Whether a choice is saved in Settings, rather than coming from DOSSIER_JOBS_SOURCE. */
   saved: boolean;
+  /** France Travail's client ID and secret (the secret's state is `keyState`). */
+  francetravail: { clientId: string; key: string | null; keyState: JobKeyState };
   /** The FreeHire to search: freehire.me, or a self-hosted one (DOSSIER_FREEHIRE_URL). */
   freehire: { url: string };
 };
 
 type LegacyJobSettings = Pick<SettingsData, "jobSource" | "jsearchKeyEnc" | "jsearchHost" | "adzunaAppId" | "adzunaKeyEnc" | "arbeitsagenturAcceptedAt">;
-type SavedJobSettings = LegacyJobSettings & Pick<SettingsData, "portals" | "portalKeysEnc"> & Partial<Pick<SettingsData, "portalWithdrawalsKept">>;
+type SavedJobSettings = LegacyJobSettings &
+  Pick<SettingsData, "portals" | "portalKeysEnc"> &
+  Partial<Pick<SettingsData, "portalWithdrawalsKept" | "franceTravailClientId" | "franceTravailSecretEnc">>;
 type JobEnv = Pick<
   Env,
   | "DOSSIER_JOBS_SOURCE"
@@ -69,6 +73,8 @@ type JobEnv = Pick<
   | "DOSSIER_JSEARCH_HOST"
   | "DOSSIER_ADZUNA_APP_ID"
   | "DOSSIER_ADZUNA_KEY"
+  | "DOSSIER_FRANCETRAVAIL_CLIENT_ID"
+  | "DOSSIER_FRANCETRAVAIL_CLIENT_SECRET"
   | "DOSSIER_FREEHIRE_URL"
   | "DOSSIER_JOBS_ARBEITSAGENTUR"
 >;
@@ -78,6 +84,9 @@ const FROM_ENV: Record<NonNullable<Env["DOSSIER_JOBS_SOURCE"]>, JobSource | null
   adzuna: "ADZUNA",
   arbeitsagentur: "ARBEITSAGENTUR",
   freehire: "FREEHIRE",
+  wttj: "WTTJ",
+  francetravail: "FRANCETRAVAIL",
+  startups: "STARTUPS",
   off: null,
 };
 
@@ -144,8 +153,14 @@ export function resolveJobSearchConfig(
   const offered = source.DOSSIER_JOBS_ARBEITSAGENTUR !== "off";
   // Until something is saved, DOSSIER_JOBS_SOURCE says which portal is on.
   const fromEnv = portals === null && source.DOSSIER_JOBS_SOURCE ? FROM_ENV[source.DOSSIER_JOBS_SOURCE] : null;
+  const ftKey = keyOf(saved.franceTravailSecretEnc ?? undefined, source.DOSSIER_FRANCETRAVAIL_CLIENT_SECRET, secret);
   return {
     saved: portals !== null,
+    francetravail: {
+      clientId: saved.franceTravailClientId ?? source.DOSSIER_FRANCETRAVAIL_CLIENT_ID ?? "",
+      key: ftKey.value,
+      keyState: ftKey.state,
+    },
     freehire: { url: source.DOSSIER_FREEHIRE_URL ?? FREEHIRE_URL },
     portals: [
       // A built-in's update from the catalog (E23-5) replaces the bundled config.
@@ -256,7 +271,11 @@ export function jobSearchView(config: JobSearchConfig, updates: Readonly<Record<
                 : { name: field.name, label: field.label, type: "text" as const, value: portal.fields[field.name] ?? "" },
         ),
     }));
-  return { portals, freehire: { host: new URL(config.freehire.url).host } };
+  return {
+    portals,
+    freehire: { host: new URL(config.freehire.url).host },
+    francetravail: { clientId: config.francetravail.clientId, keyState: config.francetravail.keyState },
+  };
 }
 
 /**
@@ -277,6 +296,16 @@ export function requestContext(source: JobSource, base = env.DOSSIER_JOBS_TEST_B
  * and the Claude connector.
  */
 export function credentialsFor(config: JobSearchConfig, source: JobSource): PortalFields {
+  if (source === "FRANCETRAVAIL") {
+    const { clientId, key, keyState } = config.francetravail;
+    if (!key || !clientId) {
+      throw keyState === "unreadable"
+        ? new JobSearchError("no-key", `Your saved ${sourceInfo(source).name} key can't be read. Enter it again in Settings → Job search.`)
+        : jobSearchError("no-key", source);
+    }
+    return { clientId, clientSecret: key };
+  }
+  if (source === "WTTJ" || source === "STARTUPS") return {};
   const portal = portalSetup(config, source);
   if (!portal || !portal.offered) throw jobSearchError("off", source);
   if (portal.withdrawal?.paused) throw new JobSearchError("off", `${sourceInfo(source).name} is paused: the catalog withdrew it. Look at it in Settings → Job search.`);

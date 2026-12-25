@@ -39,11 +39,12 @@ CREATE TABLE "new_Application" (
     "interviewCalendarId" TEXT,
     "messageDraft" JSONB,
     "contactedAt" DATETIME,
+    "rejectionAnalysis" JSONB,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL,
     CONSTRAINT "Application_profileId_fkey" FOREIGN KEY ("profileId") REFERENCES "Profile" ("id") ON DELETE SET NULL ON UPDATE CASCADE
 );
-INSERT INTO "new_Application" ("agentScore", "archivedAt", "awaitingReview", "boardSort", "company", "contactedAt", "createdAt", "deadline", "emailThreadId", "extracted", "extractedWith", "followThemeLayout", "frozen", "furthestStage", "id", "interviewCalendarId", "interviewEventId", "language", "location", "match", "matchedWith", "messageDraft", "mode", "nextInterviewAt", "origin", "postingText", "postingUrl", "profileId", "resumeFit", "role", "salary", "sections", "sentAt", "sentVia", "showPhoto", "status", "title", "tone", "updatedAt") SELECT "agentScore", "archivedAt", "awaitingReview", "boardSort", "company", "contactedAt", "createdAt", "deadline", "emailThreadId", "extracted", "extractedWith", "followThemeLayout", "frozen", "furthestStage", "id", "interviewCalendarId", "interviewEventId", "language", "location", "match", "matchedWith", "messageDraft", "mode", "nextInterviewAt", "origin", "postingText", "postingUrl", "profileId", "resumeFit", "role", "salary", "sections", "sentAt", "sentVia", "showPhoto", "status", "title", "tone", "updatedAt" FROM "Application";
+INSERT INTO "new_Application" ("agentScore", "archivedAt", "awaitingReview", "boardSort", "company", "contactedAt", "createdAt", "deadline", "emailThreadId", "extracted", "extractedWith", "followThemeLayout", "frozen", "furthestStage", "id", "interviewCalendarId", "interviewEventId", "language", "location", "match", "matchedWith", "messageDraft", "mode", "nextInterviewAt", "origin", "postingText", "postingUrl", "profileId", "rejectionAnalysis", "resumeFit", "role", "salary", "sections", "sentAt", "sentVia", "showPhoto", "status", "title", "tone", "updatedAt") SELECT "agentScore", "archivedAt", "awaitingReview", "boardSort", "company", "contactedAt", "createdAt", "deadline", "emailThreadId", "extracted", "extractedWith", "followThemeLayout", "frozen", "furthestStage", "id", "interviewCalendarId", "interviewEventId", "language", "location", "match", "matchedWith", "messageDraft", "mode", "nextInterviewAt", "origin", "postingText", "postingUrl", "profileId", "rejectionAnalysis", "resumeFit", "role", "salary", "sections", "sentAt", "sentVia", "showPhoto", "status", "title", "tone", "updatedAt" FROM "Application";
 DROP TABLE "Application";
 ALTER TABLE "new_Application" RENAME TO "Application";
 CREATE INDEX "Application_status_idx" ON "Application"("status");

@@ -28,7 +28,7 @@ export function PageHeader({ title, description, actions, before, breadcrumb }: 
           {breadcrumb && <Breadcrumb items={breadcrumb} />}
           <div className="flex min-w-0 items-center gap-3">
             {before ?? <PageBarIcon />}
-            <h1 className="font-serif text-title text-pretty">{title}</h1>
+            <h1 className="font-serif text-2xl sm:text-title text-pretty">{title}</h1>
           </div>
         </div>
         {/* Wraps its own buttons when even a line of its own is too narrow (E33-1: Profile's four at 800 px). */}
@@ -36,9 +36,9 @@ export function PageHeader({ title, description, actions, before, breadcrumb }: 
       </PageBar>
       {/* The screen's content starts 32px under the bar, after the description if there is one. */}
       {description ? (
-        <p className="max-w-[620px] px-10 pt-1 pb-8 text-lead text-pretty text-muted">{description}</p>
+        <p className="max-w-[620px] px-4 sm:px-6 md:px-10 pt-1 pb-4 sm:pb-8 text-lead text-pretty text-muted">{description}</p>
       ) : (
-        <div aria-hidden="true" className="h-8" />
+        <div aria-hidden="true" className="h-4 sm:h-8" />
       )}
     </>
   );
@@ -52,14 +52,13 @@ export function PageHeader({ title, description, actions, before, breadcrumb }: 
 export function PageBar({ children, compact = false }: { children: ReactNode; /** One row with a line under it, as on an application's page (E30-2). */ compact?: boolean }) {
   return (
     // -mx-px: over the panel's side borders, so the bar's own line up with them.
-    // pt-2: the shell's 8px above the panel, as at its sides and bottom; it
-    // stays while the bar sticks, so nothing scrolls by above it.
-    <div className="sticky top-0 z-20 -mx-px bg-paper pt-2">
+    // pt-1 sm:pt-2: the shell above the panel. On mobile, sticks below the 56px top header (top-14).
+    <div className="sticky top-14 md:top-0 z-20 -mx-px bg-paper pt-1 sm:pt-2">
       <div
         className={
           compact
-            ? "flex min-h-12 flex-wrap items-center gap-x-6 gap-y-3 rounded-t-panel border border-line-card border-b-line bg-surface px-7 py-[18px]"
-            : "flex min-h-12 flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-t-panel border border-b-0 border-line-card bg-surface px-10 pt-7 pb-4"
+            ? "flex min-h-12 flex-wrap items-center gap-x-6 gap-y-3 rounded-t-panel border border-line-card border-b-line bg-surface px-4 sm:px-7 py-[14px] sm:py-[18px]"
+            : "flex min-h-12 flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-t-panel border border-b-0 border-line-card bg-surface px-4 sm:px-6 md:px-10 pt-4 sm:pt-6 md:pt-7 pb-3 sm:pb-4"
         }
       >
         {children}

@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { Prisma } from "@/generated/prisma/client";
-import { ChatRole, DocumentKind, Tone, VersionCause } from "@/generated/prisma/enums";
+import { AiProvider, ChatRole, DocumentKind, Tone, VersionCause } from "@/generated/prisma/enums";
 import { action, ActionError } from "@/lib/action";
 import { isAiConfigured } from "@/lib/ai/config";
 import { profileUnits } from "@/lib/ai/tasks/tailor-resume";
@@ -31,13 +31,14 @@ import { cancelJob, findUnfinishedJobs, startJob } from "@/lib/jobs/runner";
 import { writeApplicationJobKey } from "@/lib/jobs/write-application";
 import { emailJobKey, writeEmailJob } from "@/lib/jobs/write-email";
 import { writeDocumentJob, writeDocumentJobKey } from "@/lib/jobs/write-document";
+import { analyzeRejectionJob, analyzeRejectionJobKey } from "@/lib/jobs/analyze-rejection";
 import { checkRequirementsJob, checkRequirementsJobKey } from "@/lib/jobs/check-requirements";
 import { scoringProblem } from "@/lib/scoring";
 import { headerEditSchema, headerOf, partOfUnit, sameEdit, titleLineOf, titleLineSchema, withHeader, withTitleLine } from "@/lib/own-edits";
 import { HEADER_PART } from "@/lib/own-parts";
 import { prisma } from "@/lib/prisma";
 import { loadProfile } from "@/lib/profile-data";
-import { findOrCreateSkill } from "@/lib/profile-entries";
+import { findOrCreateSkill, nextSort } from "@/lib/profile-entries";
 import { profileUpdate } from "@/lib/profile-update";
 import { sectionLayoutSchema, sectionName, sectionOfUnit, shownSkillIds } from "@/lib/resume-sections";
 import { applicationProfileId, loadProfileSettings } from "@/lib/profiles";
@@ -538,10 +539,12 @@ export const sendMessage = action(
     viewing: z.enum(DocumentKind).nullable(),
     /** The unit picked with "Ask AI". */
     target: z.object({ document: z.enum(DocumentKind), unitId: z.string().min(1) }).nullable(),
+    provider: z.enum(AiProvider).nullable().optional(),
+    model: z.string().nullable().optional(),
     /** Change, or Ask, which only answers (E30-10, AP5). */
     mode: z.enum(["change", "ask"]).default("change"),
   }),
-  async ({ id, text, viewing, target, mode }) => {
+  async ({ id, text, viewing, target, provider, model, mode }) => {
     if (!(await prisma.application.count({ where: { id } }))) throw new ActionError(GONE);
     if (mode === "ask") target = null;
 
@@ -573,7 +576,7 @@ export const sendMessage = action(
       data: { applicationId: id, role: ChatRole.USER, text, targetUnit: targetLabel },
       select: { id: true },
     });
-    const jobId = await startJob(refineJob, { applicationId: id, messageId: message.id, request: text, target, viewing, mode }, { key: refineJobKey(id), applicationId: id });
+    const jobId = await startJob(refineJob, { applicationId: id, messageId: message.id, request: text, target, viewing, provider, model, mode }, { key: refineJobKey(id), applicationId: id });
     refresh(id);
     return { jobId };
   },
@@ -1071,15 +1074,20 @@ export const goBackTo = action(z.object({ id: z.string().min(1), versionIds: z.a
  * while it's being written follows the same job.
  */
 export const startWritingDocument = action(
-  z.object({ id: z.string().min(1), kind: z.enum([DocumentKind.RESUME, DocumentKind.COVER_LETTER]) }),
-  async ({ id, kind }) => {
+  z.object({
+    id: z.string().min(1),
+    kind: z.enum([DocumentKind.RESUME, DocumentKind.COVER_LETTER]),
+    provider: z.enum(AiProvider).nullable().optional(),
+    model: z.string().nullable().optional(),
+  }),
+  async ({ id, kind, provider, model }) => {
     const application = await prisma.application.findUnique({ where: { id }, select: { documents: { select: { kind: true } } } });
     if (!application) throw new ActionError(GONE);
     if (application.documents.some((document) => document.kind === kind)) throw new ActionError("It's been written already. Reload the page to see it.");
     if (!(await isAiConfigured())) throw new ActionError("That needs an AI provider. Choose one in Settings → AI provider.");
     const key = writeDocumentJobKey(id, kind);
     const [running] = await findUnfinishedJobs(key);
-    return running?.id ?? startJob(writeDocumentJob, { applicationId: id, kind }, { key, applicationId: id });
+    return running?.id ?? startJob(writeDocumentJob, { applicationId: id, kind, provider, model }, { key, applicationId: id });
   },
 );
 
@@ -1127,12 +1135,18 @@ export const startCheckingRequirements = action(z.object({ id: z.string().min(1)
  * background and returns the job's id. Asking again while it's being
  * written follows the same job.
  */
-export const startWritingEmail = action(z.object({ id: z.string().min(1) }), async ({ id }) => {
-  if (!(await prisma.application.count({ where: { id } }))) throw new ActionError(GONE);
-  if (!(await isAiConfigured())) throw new ActionError("That needs an AI provider. Choose one in Settings → AI provider.");
-  const [running] = await findUnfinishedJobs(emailJobKey(id));
-  return running?.id ?? startJob(writeEmailJob, { applicationId: id }, { key: emailJobKey(id), applicationId: id });
-});
+export const startWritingEmail = action(
+  z.object({
+    id: z.string().min(1),
+    model: z.string().nullable().optional(),
+  }),
+  async ({ id, model }) => {
+    if (!(await prisma.application.count({ where: { id } }))) throw new ActionError(GONE);
+    if (!(await isAiConfigured())) throw new ActionError("That needs an AI provider. Choose one in Settings → AI provider.");
+    const [running] = await findUnfinishedJobs(emailJobKey(id));
+    return running?.id ?? startJob(writeEmailJob, { applicationId: id, model }, { key: emailJobKey(id), applicationId: id });
+  },
+);
 
 /**
  * Undo on the "Rewrote the email." toast: puts back the email the rewrite
@@ -1156,6 +1170,49 @@ export const undoEmailRewrite = action(z.object({ id: z.string().min(1), jobId: 
   refresh(id);
   return null;
 });
+
+// ─── Rejection Analysis & Post-Mortem ────────────────────────────────────────
+
+/** Starts or retrieves a background job to analyze the rejection autopsy. */
+export const startRejectionAnalysis = action(
+  z.object({
+    id: z.string().min(1),
+    provider: z.enum(AiProvider).nullable().optional(),
+    model: z.string().nullable().optional(),
+  }),
+  async ({ id, provider, model }) => {
+    const application = await prisma.application.findUnique({
+      where: { id },
+      select: { id: true, postingText: true, posting: { select: { description: true } } },
+    });
+    if (!application) throw new ActionError(GONE);
+    if (!application.postingText.trim() && !application.posting?.description?.trim()) {
+      throw new ActionError("This application has no job posting text to analyze. Paste the job description on the Job posting tab first.");
+    }
+    if (!(await isAiConfigured())) throw new ActionError("That needs an AI provider. Choose one in Settings → AI provider.");
+
+    const key = analyzeRejectionJobKey(id);
+    const [running] = await findUnfinishedJobs(key);
+    return running?.id ?? startJob(analyzeRejectionJob, { applicationId: id, provider, model }, { key, applicationId: id });
+  },
+);
+
+/** Saves a key takeaway or learning from a rejection report directly into master Profile Facts. */
+export const addRejectionFactToProfile = action(
+  z.object({
+    text: z.string().min(1).max(1000),
+  }),
+  async ({ text }, { toast }) => {
+    if ((await prisma.fact.count({ where: { applicationId: null } })) >= 50) {
+      throw new ActionError("That's 50 profile facts already. Remove one first in Profile → Facts about me.");
+    }
+    await prisma.fact.create({
+      data: { applicationId: null, text, sort: await nextSort(prisma.fact) },
+    });
+    toast("Saved to your Profile Facts. Future applications will remember this!");
+    return null;
+  },
+);
 
 // ─── Writing a new application (E31-5) ───────────────────────────────────────
 

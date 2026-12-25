@@ -13,6 +13,8 @@ import { refineJobKey } from "@/lib/jobs/refine";
 import { regenerateUnitJob, unitJobKey } from "@/lib/jobs/regenerate-unit";
 import { findUnfinishedJobs } from "@/lib/jobs/runner";
 import { writeDocumentJobKey } from "@/lib/jobs/write-document";
+import { analyzeRejectionJobKey } from "@/lib/jobs/analyze-rejection";
+import { rejectionAnalysisSchema } from "@/lib/rejection-analysis";
 import { writeApplicationJob, writeApplicationJobKey } from "@/lib/jobs/write-application";
 import { anyChannelFor } from "@/lib/notifications/notify";
 import { checkRequirementsJobKey } from "@/lib/jobs/check-requirements";
@@ -61,7 +63,7 @@ export async function generateMetadata({ params }: PageProps<"/applications/[id]
 export default async function ApplicationPage({ params, searchParams }: PageProps<"/applications/[id]">) {
   const [{ id }, { tab, start }] = await Promise.all([params, searchParams]);
   await pullCalendar(id);
-  const [{ application, profile, liveProfile, ownCopy, settings, baseThemeId, extracted, resume, letter, email, includeReferences, entrySkills, sections, ownSections, letterDate }, aiReady, unitJobs, refineJobs, emailJobs, timeZone, google, emails, themes, resumeJobs, letterJobs, checkJobs, prepareJobs, messageJobs, profiles, writingJobs] =
+  const [{ application, profile, liveProfile, ownCopy, settings, baseThemeId, extracted, resume, letter, email, includeReferences, entrySkills, sections, ownSections, letterDate }, aiReady, unitJobs, refineJobs, emailJobs, timeZone, google, emails, themes, resumeJobs, letterJobs, checkJobs, prepareJobs, messageJobs, profiles, writingJobs, rejectionJobs] =
     await Promise.all([
       loadDocuments(id),
       isAiConfigured(),
@@ -80,6 +82,7 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
       listProfiles(),
       // New application writing its documents on the server (E31-4).
       findUnfinishedJobs(writeApplicationJobKey(id)),
+      findUnfinishedJobs(analyzeRejectionJobKey(id)),
     ]);
   // New application still writing its documents (E31-5): what it writes, and whether a notification will say when it's done.
   const last = writingJobs.at(-1);
@@ -260,10 +263,14 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
       letterDate={letterDate}
       initialTab={tabFrom(tab)}
       aiReady={aiReady}
+      aiProvider={settings.provider}
+      defaultModel={settings.model}
       rewriting={rewriting}
       messages={messages}
       history={history}
       refining={refineJobs.at(-1)?.id ?? null}
+      rejectionAnalysis={readJson(rejectionAnalysisSchema, application.rejectionAnalysis)}
+      analyzingRejection={rejectionJobs[0]?.id ?? null}
       suggestions={refineSuggestions({
         match,
         requirements: extracted?.requirements ?? [],

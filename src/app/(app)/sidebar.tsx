@@ -62,11 +62,11 @@ export function Sidebar({
       brand={
         <>
           <BrandMark className="size-[30px]" />
-          <span className="font-serif text-[22px] leading-none font-medium tracking-[-0.01em] group-data-collapsed/sidebar:hidden">Dossier</span>
+          <span className="font-serif text-[22px] leading-none font-medium tracking-[-0.01em] md:group-data-collapsed/sidebar:hidden">Dossier</span>
         </>
       }
     >
-      <div className="flex flex-1 flex-col gap-1 p-2 group-data-collapsed/sidebar:px-1">
+      <div className="flex flex-1 flex-col gap-1 p-2 md:group-data-collapsed/sidebar:px-1">
         <div className="mb-2 flex flex-col gap-2">
           {/* Anywhere fast (E27-6). */}
           <JumpTo />
@@ -74,11 +74,11 @@ export function Sidebar({
           <Link
             href="/new?fresh=1"
             title="New application"
-            className="flex min-h-[34px] items-center gap-1.5 rounded-control bg-primary px-3 text-sm font-semibold text-on-primary shadow-cta hover:bg-primary-hover hover:text-on-primary motion-safe:transition-colors group-data-collapsed/sidebar:justify-center group-data-collapsed/sidebar:px-1.5"
+            className="flex min-h-[34px] items-center gap-1.5 rounded-control bg-primary px-3 text-sm font-semibold text-on-primary shadow-cta hover:bg-primary-hover hover:text-on-primary motion-safe:transition-colors md:group-data-collapsed/sidebar:justify-center md:group-data-collapsed/sidebar:px-1.5"
           >
             <Plus size={16} aria-hidden="true" className="shrink-0" />
             {/* Hidden while collapsed, but still the link's name. */}
-            <span className="group-data-collapsed/sidebar:sr-only">New application</span>
+            <span className="md:group-data-collapsed/sidebar:sr-only">New application</span>
           </Link>
         </div>
 
@@ -86,19 +86,19 @@ export function Sidebar({
       </div>
 
       {update && (
-        <div className="px-2 pb-2 group-data-collapsed/sidebar:px-1">
+        <div className="px-2 pb-2 md:group-data-collapsed/sidebar:px-1">
           <UpdateNotice release={update} currentVersion={currentVersion} desktop={desktop} />
         </div>
       )}
 
-      <div className="flex flex-col gap-0.5 border-t border-line p-2 group-data-collapsed/sidebar:px-1">
+      <div className="flex flex-col gap-0.5 border-t border-line p-2 md:group-data-collapsed/sidebar:px-1">
         <ThemeToggle serverScheme={colorScheme} />
         <DiscordLink />
         <RepositoryLink />
         <CoffeeLink />
       </div>
 
-      <div className="flex items-center gap-2 border-t border-line px-4 py-3 group-data-collapsed/sidebar:flex-col group-data-collapsed/sidebar:px-1">
+      <div className="flex items-center gap-2 border-t border-line px-4 py-3 md:group-data-collapsed/sidebar:flex-col md:group-data-collapsed/sidebar:px-1">
         <span
           aria-hidden="true"
           title={userName}
@@ -106,7 +106,7 @@ export function Sidebar({
         >
           {initials(userName)}
         </span>
-        <span className="flex min-w-0 flex-1 flex-col group-data-collapsed/sidebar:hidden">
+        <span className="flex min-w-0 flex-1 flex-col md:group-data-collapsed/sidebar:hidden">
           <span className="truncate text-xs font-medium">{userName}</span>
           <span className="truncate text-[11px] text-muted">{desktop ? "On this computer" : "Self-hosted"} · v{currentVersion}</span>
         </span>
