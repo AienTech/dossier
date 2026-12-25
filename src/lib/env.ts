@@ -88,6 +88,12 @@ const schema = z.object({
       .toLowerCase()
       .pipe(z.enum(["on", "off"], { error: (issue) => `DOSSIER_TELEMETRY must be on or off (got "${String(issue.input)}").` })),
   ),
+  // Your Tailscale login: `tailscale serve` then signs you in without the password (auth/tailscale.ts).
+  DOSSIER_TAILSCALE_USER: optional(z.string().trim().toLowerCase()),
+  // The one other site that may show Dossier inside a page of its own (csp.ts).
+  DOSSIER_FRAME_ANCESTOR: optional(
+    z.url({ protocol: /^https$/, error: "DOSSIER_FRAME_ANCESTOR must be an https:// address." }).transform((url) => new URL(url).origin),
+  ),
   DOSSIER_AI_PROVIDER: optional(
     z.enum(AI_PROVIDERS, {
       error: (issue) =>
