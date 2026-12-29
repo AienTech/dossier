@@ -108,18 +108,34 @@ describe("the positions library (E22-5)", () => {
     await keepFound(first.id, "JSEARCH", [posting("a", { company: "Deloitte Consulting GmbH" }), posting("b", { company: "Northwind" }), posting("c", { company: "Deloitte" }), posting("d", { company: "Honeywell" })], { now });
     await savePosting(posting("c", { company: "Deloitte" }));
     const open = async () => listLibrary({ ...DEFAULT_FILTERS, sort: "new" }, { now });
-    expect((await open()).employers).toBe(0);
+    expect((await open()).hidden).toEqual({ employers: 0, sites: 0 });
 
     await saveSettings({ excludedEmployers: ["Deloitte", "EY"] });
     const hidden = await open();
     // "a" is hidden; "c" is Deloitte's too, but saved, so it stays; "EY" isn't in "Honeywell".
     expect(ids(hidden.postings).sort()).toEqual(["b", "c", "d"]);
-    expect(hidden).toMatchObject({ total: 3, employers: 1 });
+    expect(hidden).toMatchObject({ total: 3, hidden: { employers: 1, sites: 0 } });
     expect(ids((await listLibrary({ ...DEFAULT_FILTERS, show: "saved" }, { now })).postings)).toEqual(["c"]);
     // Nothing was removed: without the name, it's back.
     expect(await prisma().posting.count()).toBe(4);
     await saveSettings({ excludedEmployers: [] });
     expect((await open()).total).toBe(4);
+  });
+
+  it("hides postings from job sites on the user's list the same way, and names the sites there are (public issue 187)", async () => {
+    const { saveSettings } = await import("@/lib/settings-data");
+    const { sitesInLibrary } = await import("./library");
+    const first = await search();
+    await keepFound(first.id, "JSEARCH", [posting("a", { via: "JobLeads" }), posting("b", { via: "LinkedIn" }), posting("c", { via: "JobLeads" }), posting("d", { via: "", url: "https://www.jobleads.com/d" })], { now });
+    await savePosting(posting("c", { via: "JobLeads" }));
+    expect(await sitesInLibrary()).toEqual(["JobLeads", "LinkedIn"]);
+
+    await saveSettings({ excludedSites: ["jobleads.com"] });
+    const hidden = await listLibrary({ ...DEFAULT_FILTERS, sort: "new" }, { now });
+    expect(ids(hidden.postings).sort()).toEqual(["b", "c"]);
+    expect(hidden).toMatchObject({ total: 2, hidden: { employers: 0, sites: 2 } });
+    expect(await prisma().posting.count()).toBe(4);
+    await saveSettings({ excludedSites: [] });
   });
 
   it("filters by what the user did, the portal, how recent and the score", async () => {

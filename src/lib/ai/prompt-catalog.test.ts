@@ -16,6 +16,7 @@ describe("the prompts as Settings shows them (E39-3)", () => {
       ["regenerate-unit", "Writing a part again"],
       ["refine-chat", "Changes you ask for"],
       ["answer-question", "Answers in Ask"],
+      ["answer-form", "Answers for application forms"],
       ["write-message", "Follow-ups and answers to an offer"],
       ["draft-reply", "Answers to an employer's email"],
       ["prepare-interview", "The interview checklist"],

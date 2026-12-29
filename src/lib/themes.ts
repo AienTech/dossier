@@ -469,12 +469,28 @@ export function darkestPage(page: PageStyle, highlight: string | null): string {
   return lightEnough(highlight, page === PageStyle.TINT ? PAGE_TINT.flat : PAGE_TINT.end, PAGE_FLOOR);
 }
 
-/** The sheet's background for a page style, as CSS; null for a white page. */
-function sheetBackground(page: PageStyle, highlight: string | null): string | null {
+/** The sheet's fill, shared by CSS and Word's page artwork. Null for a white page. */
+export function sheetFill(page: PageStyle, highlight: string | null):
+  { color: string } | { angle: number; stops: { offset: number; color: string }[] } | null {
   if (!highlight || page === PageStyle.WHITE) return null;
-  if (page === PageStyle.TINT) return darkestPage(page, highlight);
-  const direction = page === PageStyle.FADE_DOWN ? "180deg" : "100deg";
-  return `linear-gradient(${direction}, #ffffff 0%, ${lightEnough(highlight, PAGE_TINT.middle, PAGE_FLOOR)} 46%, ${darkestPage(page, highlight)} 100%)`;
+  const end = darkestPage(page, highlight);
+  if (page === PageStyle.TINT) return { color: end };
+  return {
+    angle: page === PageStyle.FADE_DOWN ? 180 : 100,
+    stops: [
+      { offset: 0, color: "#ffffff" },
+      { offset: 46, color: lightEnough(highlight, PAGE_TINT.middle, PAGE_FLOOR) },
+      { offset: 100, color: end },
+    ],
+  };
+}
+
+/** The sheet's background for a page style, as CSS. */
+function sheetBackground(page: PageStyle, highlight: string | null): string | null {
+  const fill = sheetFill(page, highlight);
+  if (!fill) return null;
+  if ("color" in fill) return fill.color;
+  return `linear-gradient(${fill.angle}deg, ${fill.stops.map(({ color, offset }) => `${color} ${offset}%`).join(", ")})`;
 }
 
 /** The sidebar layout's column width and the gap next to it. */

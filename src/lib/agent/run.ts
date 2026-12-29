@@ -9,7 +9,7 @@ import { dayOf } from "@/lib/calendar-view";
 import { credentialsFor, enabledPortals, loadJobSearchConfig, type JobSearchConfig } from "@/lib/job-search/config";
 import { countryName } from "@/lib/job-search/countries";
 import { JobSearchError } from "@/lib/job-search/errors";
-import { leftOutLine } from "@/lib/job-search/employers";
+import { leftOutLine, someLeftOut, sumLeftOut, type LeftOut } from "@/lib/job-search/left-out";
 import { postingKey, type FoundPosting, type JobSource, type SearchPortal } from "@/lib/job-search/search";
 import { sourceCovers, sourceInfo } from "@/lib/job-search/sources";
 import { startJob, type JobContext } from "@/lib/jobs/runner";
@@ -62,9 +62,9 @@ export type AgentScanResult = z.infer<typeof agentScanResultSchema>;
 
 const stopped = (message: string): AgentScanResult => ({ found: 0, fresh: 0, scored: 0, drafted: 0, skipped: 0, message });
 
-/** " 2 left out by your employer list." for a run's message (#236): they were dropped before scoring, so no AI call was spent on them. */
-function employersNote(results: readonly { portals?: readonly { employers?: number }[] }[]): string {
-  const line = leftOutLine(results.reduce((sum, result) => sum + (result.portals ?? []).reduce((count, portal) => count + (portal.employers ?? 0), 0), 0));
+/** " 2 left out by your employer list." for a run's message (#236, public issue 187): they were dropped before scoring, so no AI call was spent on them. */
+function leftOutNote(results: readonly { portals?: readonly Partial<LeftOut>[] }[]): string {
+  const line = leftOutLine(sumLeftOut(results.flatMap((result) => result.portals ?? [])));
   return line ? ` ${line}.` : "";
 }
 
@@ -230,7 +230,7 @@ async function scan(manual: boolean, context: JobContext, now: Date, requestNow:
               ? failed.map((portal) => withName(portal.id, portal.message ?? "It didn't answer.")).join(" ")
               : null,
         postingSearchId: kept.id,
-        portals: answered.map(({ id, status, found, message, employers }) => ({ id, status, found, message, ...(employers ? { employers } : {}) })),
+        portals: answered.map(({ id, status, found, message, ...portal }) => ({ id, status, found, message, ...someLeftOut(sumLeftOut([portal])) })),
       });
       // Pass one links already-kept, non-dismissed candidates before dedupe
       // removes them from evaluation.
@@ -260,8 +260,8 @@ async function scan(manual: boolean, context: JobContext, now: Date, requestNow:
     for (let i = 0; i < pages.length; i++) await attributeAgentCandidates(searches[i], pages[i]);
     const failures = results.filter((search) => search.error);
     if (failures.length) result.message += ` ${failures.map((search) => `${search.searchName}: ${search.error}`).join(" ")}`;
-    // And how many the employer list kept out before anything was scored (#236).
-    result.message += employersNote(results);
+    // And how many the lists in Settings kept out before anything was scored (#236).
+    result.message += leftOutNote(results);
     await recordRunEnd(run, result.message, results);
     // One message per scheduled run (E26-4); Run now and Positions' searches never send one.
     if (!manual && !context.signal.aborted) await emit("agent.run.finished", await runSummary(results, freshPages));

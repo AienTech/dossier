@@ -19,6 +19,7 @@ import { env } from "@/lib/env";
 import { JobSearchError, testSource } from "@/lib/job-search";
 import { credentialsFor, jobSearchView, loadJobSearchConfig, portalSetup, requestContext, savePortals } from "@/lib/job-search/config";
 import { sourceIdSchema, type JobSource } from "@/lib/job-search/search";
+import { sitesFromText } from "@/lib/job-search/sites";
 import { sourceInfo } from "@/lib/job-search/sources";
 import { BUILT_IN_PORTALS } from "@/lib/portals/built-in";
 import { catalogView, isReviewed, loadCatalog, readCatalog } from "@/lib/portals/catalog";
@@ -156,10 +157,11 @@ export const testAiConnection = action(z.object({}), async () => {
   try {
     const config = await loadAiConfig();
     const provider = createProvider({ ...config, timeoutMs: Math.min(config.timeoutMs, TEST_TIMEOUT_MS) });
-    const { model, latencyMs } = await provider.test();
+    const { model, latencyMs, thinking } = await provider.test();
     const seconds = Math.round(latencyMs / 100) / 10;
-    await saveSettings({ aiTest: { ...tested, ok: true, seconds, error: null } });
-    return { connected: true as const, model, seconds, at: tested.at };
+    // What became of Thinking: Off, for the section to say (public issue 190).
+    await saveSettings({ aiTest: { ...tested, ok: true, seconds, error: null, ...(thinking ? { thinking } : {}) } });
+    return { connected: true as const, model, seconds, at: tested.at, ...(thinking ? { thinking } : {}) };
   } catch (error) {
     if (!(error instanceof AiError)) throw error;
     await saveSettings({ aiTest: { ...tested, ok: false, seconds: null, error: error.message } });
@@ -176,6 +178,14 @@ export const saveExcludedEmployers = action(z.object({ text: z.string().max(20_0
   await saveSettings({ excludedEmployers: employers });
   revalidatePath("/jobs");
   return { employers };
+});
+
+/** "Leave out these job sites" next to it (public issue 187): names or web addresses, one a line. Returns the list as kept. */
+export const saveExcludedSites = action(z.object({ text: z.string().max(20_000) }), async ({ text }) => {
+  const sites = sitesFromText(text);
+  await saveSettings({ excludedSites: sites });
+  revalidatePath("/jobs");
+  return { sites };
 });
 
 // The model scoring can have for itself (E37-6; public issue 170, from
@@ -393,6 +403,10 @@ export const testPortal = action(z.object({ portal: portalId }), async ({ portal
   const started = performance.now();
   try {
     await testSource(portal, credentialsFor(config, portal), requestContext(portal));
+    // It works again, so its section and the overview stop saying it doesn't (public issue 199).
+    const { portalsTestedAt } = await loadSettings();
+    await saveSettings({ portalsTestedAt: { ...portalsTestedAt, [portal]: new Date().toISOString() } });
+    revalidatePath("/settings");
     return { connected: true as const, seconds: Math.round((performance.now() - started) / 100) / 10 };
   } catch (error) {
     if (error instanceof JobSearchError) return { connected: false as const, message: error.message };

@@ -19,7 +19,7 @@ import { companyKey, sameJob } from "@/lib/dedupe";
 import { foundFromPosting, postingStates } from "@/lib/postings";
 import { byBestFit, coverageOf, passes } from "@/lib/posting-coverage";
 import { fitEstimateOf } from "@/lib/fit-estimate";
-import { excludedEmployer } from "@/lib/job-search/employers";
+import { leaveOut, type LeftOut } from "@/lib/job-search/left-out";
 import { payColumns, payFromText } from "@/lib/pay";
 import { loadSettings } from "@/lib/settings-data";
 import { prisma } from "@/lib/prisma";
@@ -253,14 +253,20 @@ function whereOf(filters: LibraryFilters, now: Date): Prisma.PostingWhereInput {
 export async function listLibrary(
   filters: LibraryFilters,
   { now = new Date(), offset = 0, db = prisma }: { now?: Date; offset?: number; db?: Db } = {},
-): Promise<{ postings: ShownPosting[]; total: number; more: boolean; /** How many the employer list hides (#236). */ employers: number }> {
-  const hidden = { employers: 0 };
+): Promise<{ postings: ShownPosting[]; total: number; more: boolean; /** How many the lists in Settings hide (#236, public issue 187). */ hidden: LeftOut }> {
+  const hidden: LeftOut = { employers: 0, sites: 0 };
   const shown = await readLibrary(filters, now, db, hidden);
-  return { postings: shown.slice(offset, offset + LIBRARY_PAGE), total: shown.length, more: offset + LIBRARY_PAGE < shown.length, employers: hidden.employers };
+  return { postings: shown.slice(offset, offset + LIBRARY_PAGE), total: shown.length, more: offset + LIBRARY_PAGE < shown.length, hidden };
+}
+
+/** The job sites postings are from, the most common first, to choose from in Settings → Job search (public issue 187). */
+export async function sitesInLibrary(most = 12): Promise<string[]> {
+  const sites = await prisma.posting.groupBy({ by: ["via"], where: { via: { not: "" } }, _count: { via: true }, orderBy: [{ _count: { via: "desc" } }, { via: "asc" }], take: most });
+  return sites.map((site) => site.via);
 }
 
 /** Every posting the filters show, in order, with its state. */
-async function readLibrary(filters: LibraryFilters, now: Date, db: Db, hidden: { employers: number } = { employers: 0 }): Promise<ShownPosting[]> {
+async function readLibrary(filters: LibraryFilters, now: Date, db: Db, hidden: LeftOut = { employers: 0, sites: 0 }): Promise<ShownPosting[]> {
   const byWhen = filters.tab === "positions" && (filters.show === "saved" || filters.show === "dismissed");
   const orderBy: Prisma.PostingOrderByWithRelationInput[] = !byWhen
     ? [{ lastFoundAt: "desc" }, { postedAt: { sort: "desc", nulls: "last" } }, { id: "asc" }]
@@ -268,15 +274,13 @@ async function readLibrary(filters: LibraryFilters, now: Date, db: Db, hidden: {
       ? [{ savedAt: "desc" }]
       : [{ dismissedAt: "desc" }];
   let rows: Posting[] = await db.posting.findMany({ where: whereOf(filters, now), orderBy });
-  // Employers the user leaves out (#236) are hidden where postings wait to be looked at, as the list is now: a change
-  // applies to what's already here. What the user saved, applied for or dismissed stays where they put it.
+  // Employers and job sites the user leaves out (#236, public issue 187) are hidden where postings wait to be looked at,
+  // as the lists are now: a change applies to what's already here. What the user saved, applied for or dismissed stays
+  // where they put it.
   if (filters.tab === "archive" || filters.show === "open" || filters.show === "new") {
-    const { excludedEmployers } = await loadSettings(db);
-    if (excludedEmployers.length > 0) {
-      const kept = rows.filter((row) => row.savedAt !== null || row.applicationId !== null || !excludedEmployer(row.company, excludedEmployers));
-      hidden.employers = rows.length - kept.length;
-      rows = kept;
-    }
+    const { postings, ...left } = leaveOut(rows, await loadSettings(db), (row) => row.savedAt !== null || row.applicationId !== null);
+    Object.assign(hidden, left);
+    rows = postings;
   }
   const several = (foundSearchIds(filters.found)?.length ?? 0) > 1;
   if (filters.found && filters.found !== FOUND_BY_AGENT && !several && !byWhen) {

@@ -91,6 +91,21 @@ describe("runSearch (E22-4)", () => {
     expect((await loadSearch(againId))?.postings.map((posting) => posting.company).sort()).toEqual(["Ledgerly", "Northwind Studio"]);
   });
 
+  it("leaves out job sites on the user's list the same way, and counts them apart (public issue 187)", async () => {
+    await useJSearch();
+    // The fixture: Ledgerly via LinkedIn, Northwind Studio via Indeed.
+    await saveSettings({ excludedEmployers: [], excludedSites: ["Indeed"] });
+    stubFetch(() => json(jsearchV2Page));
+    const result = await runSearch({ ...query, keywords: "designer by site" }, { wait: true });
+    const id = result.ok ? result.id : "";
+    const { portals } = await prisma().postingSearch.findUniqueOrThrow({ where: { id } });
+    expect(portals).toMatchObject([{ id: "JSEARCH", status: "done", found: 1, sites: 1 }]);
+    expect(portals).not.toMatchObject([{ employers: expect.anything() }]);
+    expect((await loadSearch(id))?.postings.map((posting) => posting.company)).toEqual(["Ledgerly"]);
+    expect((await loadSearch(id))?.portals[0].sites).toBe(1);
+    await saveSettings({ excludedSites: [] });
+  });
+
   it("asks every portal switched on, skipping one that doesn't cover the country, and one failing never fails the rest", async () => {
     await saveSettings({
       portals: { JSEARCH: { on: true, fields: {}, acceptedAt: null }, FREEHIRE: { on: true, fields: {}, acceptedAt: null }, ADZUNA: { on: true, fields: { appId: "a" }, acceptedAt: null } },

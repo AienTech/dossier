@@ -20,7 +20,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useJob } from "@/hooks/use-job";
 import { openPendingTab, sendPendingTab } from "@/lib/claude-tab";
 import { cn } from "@/lib/cn";
-import { leftOutLine } from "@/lib/job-search/employers";
+import { leftOutLine, type LeftOut } from "@/lib/job-search/left-out";
 import { isBoardLink } from "@/lib/dedupe";
 import type { JobView } from "@/lib/jobs/runner";
 import { DISMISS_REASON_MAX, postedAgo, postingKey, type FoundPosting, type LibraryFilters, type PostingState, type ProfileFit, type ShownPosting } from "@/lib/job-search/search";
@@ -55,8 +55,8 @@ export type PostingResultsProps = {
   postings: ShownPosting[];
   /** The filters, for the next pages and for which postings belong in the list. */
   filters: LibraryFilters;
-  /** How many postings the employer list hides here or kept out of the search shown (#236). */
-  leftOutByEmployers?: number;
+  /** How many postings the lists in Settings hide here or kept out of the search shown (#236, public issue 187). */
+  leftOut?: LeftOut;
   /** How many postings the filters show in all, and whether there are more to load. */
   total: number;
   more: boolean;
@@ -275,6 +275,7 @@ export function PostingResults(props: PostingResultsProps) {
     setMore(result.data.more);
   };
 
+  const leftOut = props.leftOut ? leftOutLine(props.leftOut) : "";
   const counted = archive
     ? `${plural(props.total, "posting", "postings")} in the Archive${more ? `, showing ${postings.length}` : ""}`
     : show === "saved"
@@ -291,10 +292,10 @@ export function PostingResults(props: PostingResultsProps) {
       {/* The 600 px list (E32-1), beside the preview on wide windows. */}
       <div className={listingList}>
         <p className={cn("px-5 pt-3 pb-1 text-meta text-muted", visible.length === 0 && "hidden")}>{counted}</p>
-        {/* Employers the user leaves out (#236): hidden here, and never brought by a search. */}
-        {(props.leftOutByEmployers ?? 0) > 0 && (
+        {/* Employers and job sites the user leaves out (#236, public issue 187): hidden here, and never brought by a search. */}
+        {leftOut && (
           <p className="px-5 pb-1 text-meta text-muted">
-            {leftOutLine(props.leftOutByEmployers ?? 0)} ·{" "}
+            {leftOut} ·{" "}
             <Link href="/settings?section=jobs" className="underline underline-offset-2 hover:text-ink">
               Change the list
             </Link>

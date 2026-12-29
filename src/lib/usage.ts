@@ -19,6 +19,7 @@ export const USAGE_TASKS = [
   { task: "regenerate-unit", label: "Rewriting parts", hint: "One part of a resume or letter, written again" },
   { task: "refine-chat", label: "Refining in chat", hint: "Changes you ask for in an application's chat" },
   { task: "answer-question", label: "Answering questions", hint: "Questions you ask about an application (Ask)" },
+  { task: "answer-form", label: "Answering forms", hint: "An application form's questions, answered to paste (Answer a form)" },
   { task: "prepare-interview", label: "Getting ready", hint: "The checklist Prepare writes for an interview" },
   { task: "write-message", label: "Drafting messages", hint: "Follow-ups, and answers to an offer" },
   { task: "classify-reply", label: "Reading replies", hint: "Employers' mail from Gmail, read in the background" },

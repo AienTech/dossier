@@ -18,8 +18,8 @@ import {
 
 const ANSWER_QUESTION_VERSION = "answer-question@2";
 
-/** Whether a chat message is an answer from Ask, whichever version of the prompt wrote it. */
-export const isAnswer = (writtenWith: string | null | undefined) => Boolean(writtenWith?.startsWith("answer-question@"));
+/** Whether a chat message is an answer from Ask or for a form (public issue 153), whichever version of the prompt wrote it. */
+export const isAnswer = (writtenWith: string | null | undefined) => /^answer-(question|form)@/.test(writtenWith ?? "");
 
 // Ask in an application's composer (E30-10, AP5, public issue 132): a
 // question about the job and how the candidate fits it, answered from the

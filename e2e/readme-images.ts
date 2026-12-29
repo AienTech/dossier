@@ -70,6 +70,30 @@ test.describe("the board", () => {
   });
 });
 
+// A published public page (1.17), as on a server with an address of its own; it goes again afterwards.
+test("a public page with its look", async ({ page }) => {
+  await page.goto("/public-page");
+  await page.getByRole("checkbox", { name: /^City and country/ }).check();
+  await page.getByRole("checkbox", { name: /^LinkedIn/ }).check();
+  await page.getByRole("tab", { name: "Look" }).click();
+  await page.getByRole("radio", { name: /^Banner/ }).click();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Published", exact: true })).toBeVisible();
+  await sql(`UPDATE "PublicPage" SET slug = 'jane-doe'`);
+  // The screen as a reverse proxy asks for it, without the upgrade to HTTPS that this server doesn't have.
+  await page.route(/\/public-page$/, async (route) => {
+    const response = await route.fetch({ headers: { ...route.request().headers(), "x-forwarded-host": "dossier.example.com", "x-forwarded-proto": "https" } });
+    const headers = response.headers();
+    await route.fulfill({ response, headers: { ...headers, "content-security-policy": headers["content-security-policy"].replace("; upgrade-insecure-requests", "") } });
+  });
+  await page.goto("/public-page");
+  await expect(page.getByLabel("The page's address")).toHaveText("https://dossier.example.com/p/jane-doe");
+  await expect(page.frameLocator("iframe").getByRole("heading", { level: 1, name: "Jane Doe" })).toBeVisible();
+  await page.getByRole("tab", { name: "Look" }).click();
+  await shot(page, "public-page");
+  await sql(`DELETE FROM "PublicPage"`);
+});
+
 // Gmail connected to the fake Google, with replies made up for the demo
 // applications; all of it goes again afterwards, so no other screen shows it.
 test("the inbox with replies from Gmail", async ({ page }) => {

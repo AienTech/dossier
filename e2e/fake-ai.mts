@@ -142,6 +142,11 @@ const answers: Record<string, (messages: Message[]) => unknown> = {
     signOff: "Warm regards,",
   }),
 
+  // Answer a form (public issue 153): one answer, with something left to fill in.
+  form_answers: () => ({
+    answers: [{ question: "Why do you want to work here?", answer: "I design calm tools for people who move money.\n\nI can start after [your notice period]." }],
+    reply: "Fill in your notice period: your profile doesn't say it.",
+  }),
   refinement: (messages) => {
     const request = messages.at(-1)!.content;
     if (/kubernetes/i.test(request)) {

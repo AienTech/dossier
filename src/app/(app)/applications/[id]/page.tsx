@@ -4,6 +4,7 @@ import { cache } from "react";
 import { activityTimeline } from "@/lib/activity";
 import { isAiConfigured } from "@/lib/ai/config";
 import { editsSchema, matchSchema } from "@/lib/application-data";
+import { formAnswersSchema } from "@/lib/form-answers";
 import { applicationFlag, latestContact } from "@/lib/application-flag";
 import { loadApplication, loadDocuments, readJson } from "@/lib/application-documents";
 import { isOnlyTracked } from "@/lib/applications-data";
@@ -109,6 +110,7 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
       id: message.id,
       role: message.role,
       text: message.text,
+      answers: readJson(formAnswersSchema, message.answers) ?? undefined,
       targetUnit: message.targetUnit,
       // Written in code when the application was created (E7-6).
       opening: index === 0 && message.role === "AI" && !message.writtenWith,

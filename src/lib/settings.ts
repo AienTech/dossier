@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { AiProvider, Creativity, DateFormat, PaperSize, Tone } from "@/generated/prisma/enums";
 import { EMPLOYERS_MOST } from "@/lib/job-search/employers";
+import { SITES_MOST } from "@/lib/job-search/sites";
 import { announcementFeedSchema } from "@/lib/announcements/contract";
 import { JOB_SOURCES, JSEARCH_HOSTS } from "@/lib/job-search/search";
 import { setupGuideSchema } from "@/lib/setup-guide";
@@ -9,7 +10,7 @@ import { SCORERS } from "@/lib/scoring/scorers";
 import { startupsRefreshSchema } from "@/lib/startups/types";
 import { AGENT_MAX_SLOTS_PER_RUN } from "@/lib/agent/limits";
 import { guidanceSettingSchema } from "@/lib/ai/guidance";
-import { AI_TIMEOUT_LIMITS } from "@/lib/ai/provider-options";
+import { AI_TIMEOUT_LIMITS, THINKING_OUTCOMES } from "@/lib/ai/provider-options";
 import { COVERS, coversFromScore, type Covers } from "@/lib/posting-coverage";
 
 /** Date styles for documents (SET-6), labelled with an example as in the prototype. */
@@ -100,6 +101,8 @@ const aiTestSchema = z.object({
   seconds: z.number().nullable(),
   /** What went wrong, for one that didn't. */
   error: z.string().nullable(),
+  /** What became of Thinking: Off, when it isn't simply off (public issue 190). */
+  thinking: z.enum(THINKING_OUTCOMES).optional().catch(undefined),
 });
 export type AiTest = z.infer<typeof aiTestSchema>;
 
@@ -112,7 +115,7 @@ const agentSearchRunSchema = z.object({
   /** Since E22-8: the search it ran as, with what it found (Positions → Found by the agent). */
   postingSearchId: z.string().optional(),
   /** Since E22-8: each portal it asked, how many it found, and what went wrong. */
-  portals: z.array(z.object({ id: z.string(), status: z.string(), found: z.number().int().min(0), message: z.string().nullable(), /** Left out by the employer list (#236). */ employers: z.number().int().min(0).optional() })).optional(),
+  portals: z.array(z.object({ id: z.string(), status: z.string(), found: z.number().int().min(0), message: z.string().nullable(), /** Left out by the employer list (#236), and by the job site list (public issue 187). */ employers: z.number().int().min(0).optional(), sites: z.number().int().min(0).optional() })).optional(),
 });
 export type AgentSearchRun = z.infer<typeof agentSearchRunSchema>;
 const agentRunSchema = z.object({
@@ -222,6 +225,8 @@ const settingsSchema = z.object({
   archiveAfterDays: z.coerce.number().refine(isArchiveDays).catch(DEFAULT_ARCHIVE_DAYS),
   /** "Leave out these employers" in Settings → Job search (#236): names whose postings no search brings and Positions hides. */
   excludedEmployers: json(z.array(z.string().min(1).max(100)).max(EMPLOYERS_MOST)).catch([]),
+  /** "Leave out these job sites" next to it (public issue 187): names or web addresses, applied the same way. */
+  excludedSites: json(z.array(z.string().min(1).max(100)).max(SITES_MOST)).catch([]),
   // Before E22-3: one source and a key per source. Read until they're moved
   // into `portals` once (moveJobSettings in src/lib/job-search/config.ts),
   // and from older exports.
@@ -277,6 +282,11 @@ const settingsSchema = z.object({
    * the next score that works: Settings doesn't say Scoring is on while it can't run. Install-only.
    */
   scoringUnreachable: json(z.object({ at: z.iso.datetime(), message: z.string().max(600) })).nullable().catch(null),
+  /**
+   * When each portal last passed "Test connection" (public issue 199): what it answered before that no longer counts
+   * as trouble in Settings. Install-only, like the searches' own answers.
+   */
+  portalsTestedAt: json(z.record(z.string(), z.iso.datetime())).catch({}),
   latestVersionUrl: z.string().nullable().catch(null),
   updateCheckDay: z.string().nullable().catch(null),
   updateDismissed: z.string().nullable().catch(null),

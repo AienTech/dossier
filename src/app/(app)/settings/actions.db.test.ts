@@ -51,6 +51,7 @@ vi.mock("@/lib/prisma", async () => {
 vi.mock("@/lib/auth/session", () => ({
   getSession: async () => ({ persistent: false, issuedAt: new Date(), expiresAt: new Date(Date.now() + 60_000) }),
 }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/env", () => ({ env: { DOSSIER_SECRET: "a".repeat(32) } }));
 // The real config and key handling, with a mock model behind them.
 const provider = vi.hoisted(() => ({ current: undefined as unknown }));
@@ -211,6 +212,13 @@ describe("testAiConnection and listAiModels", () => {
     expect((await settings()).aiTest).toMatchObject({ ok: false, seconds: null, error: "Choose a model in Settings → AI provider first." });
   });
 
+  it("keep what became of Thinking: Off, for the section to say (public issue 190)", async () => {
+    const mock = new MockProvider({ model: "gemini-4" });
+    provider.current = { kind: mock.kind, model: mock.model, complete: mock.complete.bind(mock), listModels: mock.listModels.bind(mock), test: async () => ({ model: "gemini-4", latencyMs: 1200, thinking: "lowest" as const }) };
+    expect(await testAiConnection({})).toMatchObject({ ok: true, data: { connected: true, thinking: "lowest" } });
+    expect((await settings()).aiTest).toMatchObject({ ok: true, thinking: "lowest" });
+  });
+
   it("report a failure in plain words", async () => {
     provider.current = new MockProvider({ model: null });
     expect(await testAiConnection({})).toEqual({
@@ -334,14 +342,19 @@ describe("job search settings (E14-4, E22-3)", () => {
 
     await savePortalKey({ portal: "JSEARCH", field: "key", change: { action: "set", value: "ak_secret" } });
     const requests = stubFetch(() => json(jsearchV2LastPage));
+    expect((await settings()).portalsTestedAt).toEqual({});
     expect(await testPortal({ portal: "JSEARCH" })).toEqual({ ok: true, data: { connected: true, seconds: expect.any(Number) } });
     expect(requests[0].headers.get("x-api-key")).toBe("ak_secret");
+    // When it worked, so Settings stops saying the portal doesn't (public issue 199); one that fails leaves it.
+    const { portalsTestedAt } = await settings();
+    expect(portalsTestedAt).toEqual({ JSEARCH: expect.any(String) });
 
     stubFetch(() => json({}, { status: 401 }));
     expect(await testPortal({ portal: "JSEARCH" })).toEqual({
       ok: true,
       data: { connected: false, message: "JSearch didn't accept your key. Check it in Settings → Job search." },
     });
+    expect((await settings()).portalsTestedAt).toEqual(portalsTestedAt);
     vi.unstubAllGlobals();
   });
 });

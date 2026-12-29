@@ -27,7 +27,7 @@ export const POST = route(async (request) => {
   const incoming = summarizeExport(parsed.data);
 
   if (request.nextUrl.searchParams.get("preview") === "1") {
-    return NextResponse.json({ incoming, current: await currentSummary(prisma), exportedAt: parsed.data.exportedAt });
+    return NextResponse.json({ incoming, current: await currentSummary(prisma), exportedAt: parsed.data.exportedAt, pagesLive: await prisma.publicPage.count({ where: { publishedAt: { not: null } } }) });
   }
 
   // Work in progress would write into data that's about to be replaced.

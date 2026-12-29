@@ -3,33 +3,17 @@ import "server-only";
 import { z } from "zod";
 
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
-import {
-  CustomSectionCountsAs, CustomSectionFormat,
-  DateFormat,
-  DateStyle,
-  Density,
-  DocumentKind,
-  HeaderStyle,
-  HeadingStyle,
-  LanguageLevel,
-  PaperSize,
-  PhotoPosition,
-  PhotoShape,
-  SidebarStyle,
-  ThemeAlign,
-  ThemeFont,
-  ThemeLayout,
-} from "@/generated/prisma/enums";
+import { DateFormat, DocumentKind, PaperSize } from "@/generated/prisma/enums";
 import { extractedSchema } from "@/lib/application-data";
 import { prisma } from "@/lib/prisma";
 import { partKey } from "@/lib/own-parts";
-import { BASICS_FIELDS, linksFrom, type Basics, type ProfileData } from "@/lib/profile";
+import { frozenProfileSchema, frozenTheme } from "@/lib/frozen-profile";
+import { linksFrom, type ProfileData } from "@/lib/profile";
 import { loadProfile } from "@/lib/profile-data";
 import type { ProfileSettings } from "@/lib/profile-settings";
 import { loadProfileSettings } from "@/lib/profiles";
 import { sectionOfUnit } from "@/lib/resume-sections";
-import { themeLooksSchema } from "@/lib/theme-file";
-import { THEME_STYLE_DEFAULTS, BUILT_IN_THEMES, type ThemeData } from "@/lib/themes";
+import { BUILT_IN_THEMES, type ThemeData } from "@/lib/themes";
 import { loadSettings } from "@/lib/settings-data";
 import { THEME_FIELDS } from "@/lib/theme-data";
 
@@ -47,78 +31,6 @@ import { THEME_FIELDS } from "@/lib/theme-data";
 // it's sent, as on any draft.
 
 type Db = PrismaClient | Prisma.TransactionClient;
-
-const text = z.string().default("");
-const list = <T extends z.ZodType>(item: T) => z.array(item).default([]);
-const when = { startYear: z.number().nullable().default(null), startMonth: z.number().nullable().default(null), endYear: z.number().nullable().default(null), endMonth: z.number().nullable().default(null), current: z.boolean().default(false) };
-
-/**
- * The profile as a copy holds it. Every field has a default, so a copy made
- * by an older version keeps reading when the profile gains a field: add new
- * fields here, with one. `satisfies` below fails the build otherwise.
- */
-const frozenProfileSchema = z.object({
-  basics: z.record(z.string(), z.unknown()).transform((raw): Basics => ({
-    ...(Object.fromEntries(BASICS_FIELDS.map((field) => [field, typeof raw[field] === "string" ? raw[field] : ""])) as Record<(typeof BASICS_FIELDS)[number], string>),
-    showAge: raw.showAge === true,
-    links: linksFrom(raw.links, raw),
-  })),
-  skills: list(z.object({ id: z.string(), name: text, group: text })),
-  languages: list(z.object({ id: z.string(), name: text, level: z.enum(LanguageLevel) })),
-  experience: list(z.object({ id: z.string(), role: text, company: text, location: text, descriptor: text, volunteering: z.boolean().default(false), bullets: text, skillIds: z.array(z.string()).default([]), ...when })),
-  projects: list(z.object({ id: z.string(), name: text, link: text, bullets: text, skillIds: z.array(z.string()).default([]), ...when })),
-  education: list(z.object({ id: z.string(), degree: text, school: text, notes: text, ...when })),
-  certifications: list(
-    z.object({
-      id: z.string(),
-      name: text,
-      issuer: text,
-      year: z.number().nullable().default(null),
-      month: z.number().nullable().default(null),
-      expiryYear: z.number().nullable().default(null),
-      expiryMonth: z.number().nullable().default(null),
-      credentialId: text,
-      link: text,
-      onResumes: z.boolean().default(true),
-    }),
-  ),
-  publications: list(z.object({ id: z.string(), citation: text, link: text, onResumes: z.boolean().default(true) })),
-  references: list(z.object({ id: z.string(), name: text, relation: text, company: text, email: text, phone: text })),
-  customSections: list(
-    z.object({
-      id: z.string(),
-      title: text,
-      format: z.enum(CustomSectionFormat),
-      // Copies made before E24-5 say nothing: every section was Extra activities then.
-      countsAs: z.enum(CustomSectionCountsAs).catch("EXTRA_ACTIVITIES"),
-      items: list(z.object({ id: z.string(), title: text, subtitle: text, details: text, link: text, onResumes: z.boolean().default(true), ...when })),
-    }),
-  ),
-  facts: list(z.object({ id: z.string(), text })),
-}) satisfies z.ZodType<Omit<ProfileData, "photo">, unknown>;
-
-/** A theme as a copy holds it. One that no longer reads gives way to the document's own. */
-const frozenTheme = z
-  .object({
-    id: z.string(),
-    name: z.string(),
-    builtIn: z.boolean(),
-    headFont: z.enum(ThemeFont),
-    bodyFont: z.enum(ThemeFont),
-    accent: z.string(),
-    layout: z.enum(ThemeLayout),
-    align: z.enum(ThemeAlign),
-    headingStyle: z.enum(HeadingStyle),
-    density: z.enum(Density),
-    headerStyle: z.enum(HeaderStyle).default(THEME_STYLE_DEFAULTS.headerStyle),
-    sidebarStyle: z.enum(SidebarStyle).default(THEME_STYLE_DEFAULTS.sidebarStyle),
-    dateStyle: z.enum(DateStyle).default(THEME_STYLE_DEFAULTS.dateStyle),
-    photoShape: z.enum(PhotoShape).default(THEME_STYLE_DEFAULTS.photoShape),
-    photoPosition: z.enum(PhotoPosition).default(THEME_STYLE_DEFAULTS.photoPosition),
-    ...themeLooksSchema,
-  })
-  .nullable()
-  .catch(null) satisfies z.ZodType<ThemeData | null, unknown>;
 
 export const frozenCopySchema = z.object({
   profile: frozenProfileSchema,
@@ -315,15 +227,16 @@ export async function restoreOwnCopy(applicationId: string, before: Omit<CopyBef
  * importing it. They keep what they show now; earlier changes can't be undone.
  */
 export async function freezeSentApplications(db: Db = prisma): Promise<number> {
-  const sent = await db.application.findMany({ where: { sentAt: { not: null }, frozen: { equals: Prisma.DbNull } }, select: { id: true, profileId: true } });
+  const sent = await db.application.findMany({ where: { sentAt: { not: null }, frozen: { equals: Prisma.DbNull } }, select: { id: true, profileId: true, updatedAt: true } });
   if (sent.length === 0) return 0;
   // Each from its own profile, read once for all its applications.
   const shared = new Map<string | null, Shared>();
-  for (const { id, profileId } of sent) {
+  for (const { id, profileId, updatedAt } of sent) {
     if (!shared.has(profileId)) shared.set(profileId, await loadShared(db, profileId));
     const data = await frozenData(db, id, shared.get(profileId)!);
     // Sent before this version, so with its links as addresses (E36-2), unless it says otherwise.
-    await db.application.update({ where: { id }, data: { ...data, sections: asJson({ links: "ADDRESS", ...(data.sections as object) }) } });
+    // It keeps its last update: only how it's stored changes (public issue 188).
+    await db.application.update({ where: { id }, data: { ...data, sections: asJson({ links: "ADDRESS", ...(data.sections as object) }), updatedAt } });
   }
   return sent.length;
 }
@@ -336,9 +249,9 @@ export async function freezeSentApplications(db: Db = prisma): Promise<number> {
  * also settles it. A resume sent since says how it shows its links itself.
  */
 export async function keepSentLinksAsAddresses(db: Db = prisma): Promise<number> {
-  const sent = await db.application.findMany({ where: { frozen: { not: Prisma.DbNull } }, select: { id: true, frozen: true, sections: true } });
+  const sent = await db.application.findMany({ where: { frozen: { not: Prisma.DbNull } }, select: { id: true, frozen: true, sections: true, updatedAt: true } });
   let kept = 0;
-  for (const { id, frozen, sections } of sent) {
+  for (const { id, frozen, sections, updatedAt } of sent) {
     const copy = frozen as { profile?: { basics?: Record<string, unknown> } } | null;
     const basics = copy?.profile?.basics;
     if (!copy || !basics || "links" in basics) continue;
@@ -349,6 +262,8 @@ export async function keepSentLinksAsAddresses(db: Db = prisma): Promise<number>
       data: {
         frozen: asJson({ ...copy, profile: { ...copy.profile, basics: { ...rest, links: linksFrom(undefined, basics) } } }),
         sections: asJson({ links: "ADDRESS", ...((sections as object | null) ?? {}) }),
+        // The upgrade changes how the copy is stored, not the application: it keeps its last update.
+        updatedAt,
       },
     });
     kept += 1;

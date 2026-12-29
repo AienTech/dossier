@@ -312,6 +312,15 @@ describe("runAgentScan (E16-3)", () => {
     expect((await loadSettings()).agentRuns[0]).toMatchObject({ message: "1 new posting is waiting for a look. 2 left out by your employer list.", searches: [{ portals: [{ employers: 2 }] }] });
   });
 
+  it("drops job sites on the user's list before scoring too (public issue 187)", async () => {
+    const { searchPostings } = await import("@/lib/job-search");
+    vi.mocked(searchPostings).mockImplementationOnce(async () => ({ postings: page.map((found, index) => ({ ...found, via: index === 0 ? "LinkedIn" : "JobLeads" })), next: null }));
+    await saveSettings({ excludedSites: ["JobLeads"] });
+    const result = await runAgentScan({ manual: false }, context(), now);
+    expect(result).toMatchObject({ found: 1, scored: 1, message: "1 new posting is waiting for a look. 2 left out by your job site list." });
+    expect((await loadSettings()).agentRuns[0]).toMatchObject({ searches: [{ portals: [{ sites: 2 }] }] });
+  });
+
   it("keeps what it finds but scores nothing until the profile's levels are chosen, and says so (E24-3)", async () => {
     await prisma().profile.update({ where: { id: TEST_PROFILE_ID }, data: { levelFrom: null, levelTo: null } });
     const result = await runAgentScan({ manual: false }, context(), now);
