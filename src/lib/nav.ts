@@ -1,10 +1,12 @@
 import { Bot, BriefcaseBusiness, FileText, Gauge, Globe, House, Inbox, Rocket, Search, Settings, UserRound, type LucideIcon } from "lucide-react";
 
+import type { Message } from "@/lib/i18n/translate";
+
 // The app's sections, shared by the sidebar and the page bar so they always agree.
 
 export type NavItem = {
   href: string;
-  label: string;
+  label: Message;
   icon: LucideIcon;
   /** Whether the item is the current section; defaults to its own path and below. */
   isActive?: (pathname: string) => boolean;
@@ -18,7 +20,7 @@ const within = (pathname: string, base: string) =>
  * then what the user is tracking, where they find work, and their profiles.
  * The last group sits at the bottom.
  */
-export const NAV: { label?: string; items: NavItem[]; profiles?: true }[] = [
+export const NAV: { label?: Message; items: NavItem[]; profiles?: true }[] = [
   { items: [{ href: "/", label: "Dashboard", icon: House, isActive: (pathname) => pathname === "/" }] },
   {
     label: "Track",

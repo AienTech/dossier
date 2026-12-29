@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
+import { useT } from "@/components/locale";
 import { cn } from "@/lib/cn";
 import { PROFILES_COOKIE, rememberPreference } from "@/lib/ui-preferences";
 
@@ -37,6 +38,7 @@ const within = (pathname: string, base: string) => pathname === base || pathname
  * keep the profile they were made from. "+" makes a new one.
  */
 export function SidebarProfiles({ profiles, openId, expanded: initiallyExpanded, publicPages = true }: ProfilesNav) {
+  const t = useT();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [expanded, setExpanded] = useState(initiallyExpanded);
@@ -56,18 +58,18 @@ export function SidebarProfiles({ profiles, openId, expanded: initiallyExpanded,
   return (
     <>
       <div className="flex items-center pt-3.5 pr-1 pb-1 pl-2.5 text-xs font-medium text-muted">
-        <span className="flex-1">Your profiles</span>
+        <span className="flex-1">{t("Your profiles")}</span>
         <button
           type="button"
           onClick={() => setAdding(true)}
-          aria-label="New profile"
-          title="New profile"
+          aria-label={t("New profile")}
+          title={t("New profile")}
           className="grid size-6 place-items-center rounded-[6px] hover:bg-hover hover:text-ink"
         >
           <Plus size={14} aria-hidden="true" />
         </button>
       </div>
-      <ul aria-label="Your profiles" className="flex flex-col gap-0.5">
+      <ul aria-label={t("Your profiles")} className="flex flex-col gap-0.5">
         {profiles.map((profile, index) => {
           const isOpen = profile.id === open?.id;
           const here = isOpen && (onProfile || onResume || onPage);
@@ -89,11 +91,11 @@ export function SidebarProfiles({ profiles, openId, expanded: initiallyExpanded,
                   <UserRound size={16} aria-hidden="true" className="shrink-0" />
                   <span className="min-w-0 flex-1 truncate">{profile.name}</span>
                   {profile.page && !(isOpen && expanded) && (
-                    <span role="img" aria-label={PAGE_MARKS[profile.page].title} title={PAGE_MARKS[profile.page].title}>
+                    <span role="img" aria-label={t(PAGE_MARKS[profile.page].title)} title={t(PAGE_MARKS[profile.page].title)}>
                       <Globe size={13} aria-hidden="true" className={profile.page === "live" ? "text-success" : "text-warning"} />
                     </span>
                   )}
-                  {index === 0 && profiles.length > 1 && <span className="text-[11px] font-normal text-muted">Default</span>}
+                  {index === 0 && profiles.length > 1 && <span className="text-[11px] font-normal text-muted">{t("Default")}</span>}
                   {!isOpen && <ChevronRight size={14} aria-hidden="true" className="absolute right-2 text-muted" />}
                 </Link>
                 {isOpen && (
@@ -102,8 +104,8 @@ export function SidebarProfiles({ profiles, openId, expanded: initiallyExpanded,
                     onClick={toggle}
                     aria-expanded={expanded}
                     aria-controls={`sidebar-profile-${profile.id}`}
-                    aria-label={expanded ? `Hide ${profile.name}'s pages` : `Show ${profile.name}'s pages`}
-                    title={expanded ? "Hide" : "Show"}
+                    aria-label={t(expanded ? "Hide {name}'s pages" : "Show {name}'s pages", { name: profile.name })}
+                    title={expanded ? t("Hide") : t("Show")}
                     className="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-[6px] text-muted hover:bg-hover hover:text-ink"
                   >
                     <Chevron size={14} aria-hidden="true" />
@@ -111,14 +113,14 @@ export function SidebarProfiles({ profiles, openId, expanded: initiallyExpanded,
                 )}
               </div>
               {isOpen && expanded && (
-                <ul id={`sidebar-profile-${profile.id}`} aria-label={`${profile.name}'s pages`} className="mb-1 ml-[18px] flex flex-col border-l border-line-card pl-[9px]">
+                <ul id={`sidebar-profile-${profile.id}`} aria-label={t("{name}'s pages", { name: profile.name })} className="mb-1 ml-[18px] flex flex-col border-l border-line-card pl-[9px]">
                   <li>
                     <SubLink href={`/profile?profile=${profile.id}`} current={here && onProfile}>
-                      <span className="flex-1">Profile</span>
+                      <span className="flex-1">{t("Profile")}</span>
                       <span
                         role="img"
-                        aria-label={`${profile.strength}% complete`}
-                        title={`${profile.strength}% complete`}
+                        aria-label={t("{percent}% complete", { percent: profile.strength })}
+                        title={t("{percent}% complete", { percent: profile.strength })}
                         className="flex h-1 w-[30px] overflow-hidden rounded-full bg-track"
                       >
                         <span className="h-full rounded-full bg-success" style={{ width: `${profile.strength}%` }} />
@@ -127,18 +129,18 @@ export function SidebarProfiles({ profiles, openId, expanded: initiallyExpanded,
                   </li>
                   <li>
                     <SubLink href={`/resume?profile=${profile.id}`} current={here && onResume}>
-                      Base resume
+                      {t("Base resume")}
                     </SubLink>
                   </li>
                   {publicPages && (
                     <li>
                       <SubLink href={`/public-page?profile=${profile.id}`} current={here && onPage}>
-                        <span className="flex-1">Public page</span>
+                        <span className="flex-1">{t("Public page")}</span>
                         {profile.page && (
                           <span
                             role="img"
-                            aria-label={PAGE_MARKS[profile.page].label}
-                            title={PAGE_MARKS[profile.page].title}
+                            aria-label={t(PAGE_MARKS[profile.page].label)}
+                            title={t(PAGE_MARKS[profile.page].title)}
                             className={cn("mr-1 size-2 rounded-full", profile.page === "live" ? "bg-success" : "bg-warning")}
                           />
                         )}

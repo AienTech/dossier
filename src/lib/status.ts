@@ -1,4 +1,5 @@
 import { ApplicationStatus, FunnelStage } from "@/generated/prisma/enums";
+import type { Message } from "@/lib/i18n/translate";
 
 // The status model (PRD §8). Every status change goes through `advance`, so
 // the funnel figures stay consistent however the change was made.
@@ -7,7 +8,7 @@ type StatusGroup = "in-progress" | "closed";
 
 export type StatusInfo = {
   value: ApplicationStatus;
-  label: string;
+  label: Message;
   /** CSS colour for dots and bars. */
   color: string;
   group: StatusGroup;

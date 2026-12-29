@@ -156,6 +156,22 @@ Three rules the looks of 1.16 (E35) follow:
 
 Fonts are static faces, never variable ones: see `src/fonts/README.md`. `e2e/themes.spec.ts` prints every built-in and fails on a Type 3 font.
 
+## The interface's language
+
+The interface is in English, with translations by the English text. In a client component:
+
+```tsx
+const t = useT(); // from @/components/locale
+t("Settings");
+t("{percent}% complete", { percent: 80 });
+```
+
+Server code makes the same `t` with `translator((await loadLocale()).messages)`. A text has to be in `src/lib/i18n/pt-BR.ts`, or `yarn typecheck` fails. The choice is a cookie, like the colour scheme, so it's per browser.
+
+Most screens aren't translated yet, so `<html>` stays `lang="en"`, and what is translated carries `lang={useLocale()}`.
+
+To add a language, add it to `LOCALES` in `translate.ts`, and its file to `MESSAGES` in `server.ts`.
+
 ## Mutations and private routes
 
 Every mutation goes through one of two helpers. Both check the session first, keep unexpected errors out of responses (they're logged on the server without the data involved), and let `redirect()` and `notFound()` work as usual.

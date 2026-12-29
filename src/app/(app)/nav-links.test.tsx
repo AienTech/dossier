@@ -3,7 +3,9 @@ import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { LocaleProvider } from "@/components/locale";
 import { sidebarStatuses } from "@/lib/applications-list";
+import { ptBR } from "@/lib/i18n/pt-BR";
 
 import { NavLinks, type ApplicationsNav } from "./nav-links";
 
@@ -43,6 +45,17 @@ describe("NavLinks", () => {
     ]);
     expect(screen.getByText("Track")).toBeInTheDocument();
     expect(screen.getByText("Find work")).toBeInTheDocument();
+  });
+
+  it("shows the sections and statuses in the interface's language", () => {
+    const applications: ApplicationsNav = { total: 1, open: true, statuses: sidebarStatuses(new Map([["SENT", 1]])) };
+    render(
+      <LocaleProvider locale="pt-BR" messages={ptBR}>
+        <NavLinks applications={applications} />
+      </LocaleProvider>,
+    );
+    expect(screen.getByRole("link", { name: "Candidaturas" })).toHaveAttribute("href", "/applications");
+    expect(within(screen.getByRole("list", { name: "Candidaturas por status" })).getByRole("link", { name: /^Enviada/ })).toHaveAttribute("href", "/applications?status=sent");
   });
 
   it("marks exactly one current section", () => {

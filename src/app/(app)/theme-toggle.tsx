@@ -3,6 +3,7 @@
 import { Moon, Sun } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
+import { useT } from "@/components/locale";
 import { cn } from "@/lib/cn";
 import { COLOR_SCHEME_COOKIE, rememberPreference, type ColorScheme } from "@/lib/ui-preferences";
 
@@ -34,12 +35,13 @@ function currentScheme(): ColorScheme {
  * root layout reads, so the next page load starts in the right scheme.
  */
 export function ThemeToggle({ serverScheme }: { serverScheme?: ColorScheme }) {
+  const t = useT();
   const collapsed = useSidebarCollapsed();
   // The server only knows a scheme that was chosen; for the system's it
   // guesses light, and the browser corrects it right after hydration.
   const scheme = useSyncExternalStore(subscribe, currentScheme, () => serverScheme ?? "light");
   const next: ColorScheme = scheme === "dark" ? "light" : "dark";
-  const label = next === "dark" ? "Dark mode" : "Light mode";
+  const label = next === "dark" ? t("Dark mode") : t("Light mode");
   const Icon = next === "dark" ? Moon : Sun;
 
   const toggle = () => {

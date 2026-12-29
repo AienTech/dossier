@@ -1,3 +1,5 @@
+import type { Message } from "@/lib/i18n/translate";
+
 /** The settings sections (PRD §6.8), in the order of their groups (E34). */
 export const SETTINGS_SECTIONS = [
   { id: "ai", label: "AI provider" },
@@ -19,7 +21,7 @@ export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]["id"];
 export type SettingsPage = SettingsSectionId | "overview";
 
 /** The overview's groups, and the section list's (E34-2, E34-3). */
-export const SETTINGS_GROUPS: readonly { label: string; sections: readonly SettingsSectionId[] }[] = [
+export const SETTINGS_GROUPS: readonly { label: Message; sections: readonly SettingsSectionId[] }[] = [
   { label: "Writing", sections: ["ai", "documents", "prompts", "scoring"] },
   { label: "Finding work", sections: ["jobs", "agent"] },
   { label: "Connected", sections: ["google", "notifications", "connector"] },

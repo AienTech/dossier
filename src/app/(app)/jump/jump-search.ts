@@ -1,5 +1,6 @@
 import "server-only";
 
+import { translator, type Message, type Translate } from "@/lib/i18n/translate";
 import { postingKey } from "@/lib/job-search/search";
 import { NAV } from "@/lib/nav";
 import { prisma } from "@/lib/prisma";
@@ -45,19 +46,20 @@ function best<T>(entries: readonly T[], text: (entry: T) => string, query: strin
     .map(({ entry }) => entry);
 }
 
-const SCREENS: JumpResult[] = [
+const SCREENS: { id: string; label: Message; href: string }[] = [
   ...NAV.flatMap((group) => group.items).map(({ href, label }) => ({ id: `screen:${href}`, label, href })),
   { id: "screen:/new", label: "New application", href: "/new?fresh=1" },
 ];
 
-const applicationLabel = ({ role, company }: { role: string; company: string }) =>
-  role && company ? `${role} at ${company}` : role || company || "Untitled application";
+const applicationLabel = ({ role, company }: { role: string; company: string }, t: Translate) =>
+  role && company ? t("{role} at {company}", { role, company }) : role || company || t("Untitled application");
 
-/** What Jump to shows for a query; with none, the screens and the latest applications. */
-export async function searchJump(rawQuery: string): Promise<JumpGroup[]> {
+/** What Jump to shows for a query, in the language of `t`; with none, the screens and the latest applications. */
+export async function searchJump(rawQuery: string, t: Translate = translator({})): Promise<JumpGroup[]> {
   const query = rawQuery.trim().slice(0, 200);
   const groups: JumpGroup[] = [];
-  const add = (label: string, results: JumpResult[]) => results.length > 0 && groups.push({ label, results });
+  const add = (label: Message, results: JumpResult[]) => results.length > 0 && groups.push({ label: t(label), results });
+  const screens = SCREENS.map((screen) => ({ ...screen, label: t(screen.label) }));
 
   if (!query) {
     const recent = await prisma.application.findMany({
@@ -66,10 +68,10 @@ export async function searchJump(rawQuery: string): Promise<JumpGroup[]> {
       take: 5,
       select: { id: true, role: true, company: true, status: true },
     });
-    add("Screens", SCREENS);
+    add("Screens", screens);
     add(
       "Recent applications",
-      recent.map((application) => ({ id: `application:${application.id}`, label: applicationLabel(application), detail: statusLabel(application.status), href: `/applications/${application.id}` })),
+      recent.map((application) => ({ id: `application:${application.id}`, label: applicationLabel(application, t), detail: t(statusLabel(application.status)), href: `/applications/${application.id}` })),
     );
     return groups;
   }
@@ -89,13 +91,13 @@ export async function searchJump(rawQuery: string): Promise<JumpGroup[]> {
     prisma.profile.findMany({ orderBy: [{ sort: "asc" }, { createdAt: "asc" }], select: { id: true, name: true } }),
   ]);
 
-  add("Screens", best(SCREENS, (screen) => screen.label, query));
+  add("Screens", best(screens, (screen) => screen.label, query));
   add(
     "Applications",
     best(applications, (application) => `${application.role} ${application.company}`, query).map((application) => ({
       id: `application:${application.id}`,
-      label: applicationLabel(application),
-      detail: [statusLabel(application.status), application.archivedAt ? "Archived" : ""].filter(Boolean).join(" · "),
+      label: applicationLabel(application, t),
+      detail: [t(statusLabel(application.status)), application.archivedAt ? t("Archived") : ""].filter(Boolean).join(" · "),
       href: `/applications/${application.id}`,
     })),
   );
@@ -105,24 +107,24 @@ export async function searchJump(rawQuery: string): Promise<JumpGroup[]> {
       const show = posting.savedAt ? "saved" : "new";
       return {
         id: `posting:${postingKey(posting)}`,
-        label: posting.title || "Untitled posting",
-        detail: [posting.savedAt ? "Saved" : "New", posting.company].filter(Boolean).join(" · "),
+        label: posting.title || t("Untitled posting"),
+        detail: [posting.savedAt ? t("Saved") : t("New"), posting.company].filter(Boolean).join(" · "),
         href: `/jobs?show=${show}&focus=${encodeURIComponent(postingKey(posting))}`,
       };
     }),
   );
   add("Profiles", [
-    ...best(profiles, (profile) => profile.name, query).map((profile) => ({ id: `profile:${profile.id}`, label: profile.name, detail: "Profile", href: `/profile?profile=${profile.id}` })),
+    ...best(profiles, (profile) => profile.name, query).map((profile) => ({ id: `profile:${profile.id}`, label: profile.name, detail: t("Profile"), href: `/profile?profile=${profile.id}` })),
     ...best(PROFILE_SECTIONS, (section) => section.label, query).map((section) => ({
       id: `profile-section:${section.id}`,
       label: section.label,
-      detail: "Profile section",
+      detail: t("Profile section"),
       href: `/profile?section=${section.id}`,
     })),
   ].slice(0, PER_GROUP));
   add(
     "Settings",
-    best(SETTINGS_SECTIONS, (section) => section.label, query).map((section) => ({ id: `settings:${section.id}`, label: section.label, detail: "Settings", href: settingsSectionHref(section.id) })),
+    best(SETTINGS_SECTIONS, (section) => t(section.label), query).map((section) => ({ id: `settings:${section.id}`, label: t(section.label), detail: t("Settings"), href: settingsSectionHref(section.id) })),
   );
   return groups;
 }

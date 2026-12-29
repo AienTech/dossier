@@ -3,16 +3,18 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { useLocale, useT } from "@/components/locale";
 import { PageHeader } from "@/components/page-header";
 import { SavedIndicator } from "@/components/saved-indicator";
 import { TrackSaveContext, useSaveTracker } from "@/components/save-tracker";
 import { cn } from "@/lib/cn";
+import type { Message } from "@/lib/i18n/translate";
 import type { SectionTone, SettingsStatus } from "@/lib/settings-status";
 
 import { SETTINGS_GROUPS, settingsLabel, settingsSectionHref, type SettingsPage } from "./sections";
 
 /** A section's 7 px dot (E34-3): set up, needs a look, or off. */
-const DOTS: Record<SectionTone, { className: string; label: string }> = {
+const DOTS: Record<SectionTone, { className: string; label: Message }> = {
   on: { className: "bg-success", label: "On" },
   look: { className: "bg-warning", label: "Needs a look" },
   off: { className: "bg-faint", label: "Off" },
@@ -24,19 +26,20 @@ const DOTS: Record<SectionTone, { className: string; label: string }> = {
  * text when it needs a look.
  */
 function SettingsNav({ section, status }: { section: SettingsPage; status: SettingsStatus }) {
+  const t = useT();
   return (
-    <nav aria-label="Settings sections" className="flex w-full flex-col gap-4 lg:w-[300px] lg:flex-none">
+    <nav aria-label={t("Settings sections")} lang={useLocale()} className="flex w-full flex-col gap-4 lg:w-[300px] lg:flex-none">
       <Link
         href={settingsSectionHref("overview")}
         aria-current={section === "overview" ? "page" : undefined}
         className={cn("rounded-control px-3 py-2 text-sm text-ink hover:bg-hover hover:text-ink", section === "overview" && "bg-selected font-medium hover:bg-selected")}
       >
-        Overview
+        {t("Overview")}
       </Link>
       {SETTINGS_GROUPS.map((group) => (
-        <div key={group.label} role="group" aria-label={group.label} className="flex flex-col gap-0.5">
+        <div key={group.label} role="group" aria-label={t(group.label)} className="flex flex-col gap-0.5">
           <span aria-hidden="true" className="px-3 pb-1 text-label text-muted">
-            {group.label}
+            {t(group.label)}
           </span>
           {group.sections.map((id) => {
             const stands = status[id];
@@ -50,9 +53,9 @@ function SettingsNav({ section, status }: { section: SettingsPage; status: Setti
               >
                 <span aria-hidden="true" className={cn("mt-[7px] size-[7px] flex-none rounded-full", DOTS[stands.tone].className)} />
                 <span className="flex min-w-0 flex-col">
-                  <span className={cn("text-sm", selected && "font-medium")}>{settingsLabel(id)}</span>{" "}
+                  <span className={cn("text-sm", selected && "font-medium")}>{t(settingsLabel(id))}</span>{" "}
                   <span className={cn("truncate text-xs", stands.tone === "look" ? "text-warning" : "text-muted")}>
-                    <span className="sr-only">{DOTS[stands.tone].label}:</span> {stands.note}
+                    <span className="sr-only">{t(DOTS[stands.tone].label)}:</span> <span lang="en">{stands.note}</span>
                   </span>
                 </span>
               </Link>
@@ -70,16 +73,24 @@ function SettingsNav({ section, status }: { section: SettingsPage; status: Setti
  * right. Every control saves on its own; the header says when it's done.
  */
 export function SettingsScreen({ section, status, aside, children }: { section: SettingsPage; status: SettingsStatus; aside?: ReactNode; children: ReactNode }) {
+  const t = useT();
+  const locale = useLocale();
   const saves = useSaveTracker();
 
   return (
     <TrackSaveContext value={saves.track}>
-      <PageHeader
-        breadcrumb={section === "overview" ? undefined : [{ label: "Settings", href: "/settings" }, { label: settingsLabel(section) }]}
-        title="Settings"
-        description="It's your server, so it's your call. Every change saves on its own."
-        actions={<SavedIndicator status={saves.status} savedAt={saves.savedAt} />}
-      />
+      <div lang={locale} className="contents">
+        <PageHeader
+          breadcrumb={section === "overview" ? undefined : [{ label: t("Settings"), href: "/settings" }, { label: t(settingsLabel(section)) }]}
+          title={t("Settings")}
+          description={t("It's your server, so it's your call. Every change saves on its own.")}
+          actions={
+            <span lang="en">
+              <SavedIndicator status={saves.status} savedAt={saves.savedAt} />
+            </span>
+          }
+        />
+      </div>
       {section === "overview" ? (
         <div className="px-10 pb-20">{children}</div>
       ) : (

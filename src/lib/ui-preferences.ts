@@ -1,9 +1,11 @@
-// How the app looks, as the browser last chose it: the colour scheme and
-// whether the sidebar is collapsed. Both live in cookies, so the server
+// How the app looks, as the browser last chose it: the colour scheme, the
+// language and whether the sidebar is collapsed. All live in cookies, so the server
 // renders the right one from the first paint, with no flash and no inline
 // script. Read on the server and the client alike.
 
 export const COLOR_SCHEME_COOKIE = "dossier_theme";
+/** The interface's language, one of LOCALES (i18n/translate.ts). */
+export const LOCALE_COOKIE = "dossier_language";
 export const SIDEBAR_COOKIE = "dossier_sidebar";
 /** The sidebar on an application's screen, kept apart so the document gets the room (E27-8). */
 export const APPLICATION_SIDEBAR_COOKIE = "dossier_sidebar_application";
