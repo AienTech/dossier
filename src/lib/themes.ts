@@ -16,6 +16,13 @@ import {
   ThemeLayout,
 } from "@/generated/prisma/enums";
 
+import {
+  DEFAULT_PATTERN_BOTTOM,
+  DEFAULT_PATTERN_TOP,
+  isThemePattern,
+  resolvePatternLayers,
+} from "./theme-patterns";
+
 // Resume themes (RES-2…RES-4) and the page geometry every document shares.
 // The numbers come from the prototype (`H`, `D` and `FONTS` in
 // design/Dossier.dc.html) and are in page units: a page is 640 units wide, and
@@ -57,6 +64,13 @@ export type ThemeData = {
   scriptHeadline: boolean;
   /** The look depends on the layout, so a tailored resume keeps it (E35-10). */
   keepsLayout: boolean;
+  /** Optional decorative vector pattern slug; "" for none. */
+  pattern: string;
+  /** Whether the pattern draws in the theme's accent colour, or a quiet grey. */
+  patternAccent: boolean;
+  /** How far the pattern reaches from the top and foot of the sheet, in page units. */
+  patternTop: number;
+  patternBottom: number;
 };
 
 /** The longest word a theme's vertical ornament takes. */
@@ -81,6 +95,10 @@ export const THEME_STYLE_DEFAULTS = {
   quoteMark: false,
   scriptHeadline: false,
   keepsLayout: false,
+  pattern: "",
+  patternAccent: true,
+  patternTop: DEFAULT_PATTERN_TOP,
+  patternBottom: DEFAULT_PATTERN_BOTTOM,
 } satisfies Partial<ThemeData>;
 type StyleField = keyof typeof THEME_STYLE_DEFAULTS;
 
@@ -497,7 +515,12 @@ function documentFamily(font: ThemeFont): string {
  * own, e.g. a tailored resume in a single column (E5-1 decision); `fit` is
  * how far the density is squeezed to fit one page (public issue 69).
  */
-export function resolveTheme(theme: ThemeData, layout: ThemeLayout = theme.layout, fit = 0) {
+export function resolveTheme(
+  theme: ThemeData,
+  layout: ThemeLayout = theme.layout,
+  fit = 0,
+  options?: { preview?: boolean },
+) {
   const split = hasSidebar(layout);
   const columns = layout === ThemeLayout.COLUMNS;
   const serifHeading = THEME_FONTS[theme.headFont].serif;
@@ -505,6 +528,20 @@ export function resolveTheme(theme: ThemeData, layout: ThemeLayout = theme.layou
   const highlight = /^#[0-9a-f]{6}$/i.test(theme.highlight) ? theme.highlight.toLowerCase() : null;
   const page = highlight ? theme.pageStyle : PageStyle.WHITE;
   const density = squeeze(DENSITIES[theme.density], fit);
+  const banner = theme.headerStyle === HeaderStyle.BANNER;
+  const onAccent = contrastRatio(theme.accent, "#ffffff") >= contrastRatio(theme.accent, INK) ? "#ffffff" : INK;
+  const baseSheet = sheetBackground(page, highlight);
+  const patternLayers = resolvePatternLayers({
+    pattern: isThemePattern(theme.pattern) ? theme.pattern : null,
+    useAccent: theme.patternAccent,
+    top: theme.patternTop,
+    bottom: theme.patternBottom,
+    accent: theme.accent,
+    onAccent,
+    banner,
+    baseSheetBackground: baseSheet,
+    preview: options?.preview ?? false,
+  });
   return {
     /** A sidebar layout, the sidebar on either side. */
     split,
@@ -519,13 +556,15 @@ export function resolveTheme(theme: ThemeData, layout: ThemeLayout = theme.layou
     page,
     /**
      * Whether the theme paints outside the text's own area: a page colour,
-     * an edge bar, a vertical word in the margin or a glow from the corner.
-     * Such a document prints without page margins, with its padding repeated
-     * on every page (printCss, E35-1).
+     * a sheet pattern, an edge bar, a vertical word in the margin or a glow
+     * from the corner. Such a document prints without page margins, with its
+     * padding repeated on every page (printCss, E35-1).
      */
-    bleed: page !== PageStyle.WHITE || theme.edgeBar || theme.verticalWord || (theme.glow && highlight !== null),
+    bleed: page !== PageStyle.WHITE || patternLayers.bleed || theme.edgeBar || theme.verticalWord || (theme.glow && highlight !== null),
     /** The sheet's background as CSS, drawn on every page; null for white. */
-    sheetBackground: sheetBackground(page, highlight),
+    sheetBackground: patternLayers.sheetBackground,
+    /** Faint pattern overlay for banner headers; null falls back to solid `--accent`. */
+    bannerBackground: patternLayers.bannerBackground,
     /** The grey of dates and notes: darker on a coloured page, so it stays readable (E35-7). */
     muted: page === PageStyle.WHITE ? null : MUTED_ON_COLOUR,
     /** The glow's colour at its centre: the highlight, lightened when the name wouldn't read on it. */
@@ -548,7 +587,7 @@ export function resolveTheme(theme: ThemeData, layout: ThemeLayout = theme.layou
     sideHeadings: layout === ThemeLayout.SIDE_HEADINGS,
     // Sidebar layouts always align the header left.
     centered: !split && theme.align === ThemeAlign.CENTER,
-    banner: theme.headerStyle === HeaderStyle.BANNER,
+    banner,
     timeline: theme.dateStyle === DateStyle.TIMELINE,
     photo: {
       shape: theme.photoShape,
@@ -560,7 +599,7 @@ export function resolveTheme(theme: ThemeData, layout: ThemeLayout = theme.layou
     bodyFamily: documentFamily(theme.bodyFont),
     accent: theme.accent,
     /** Text on the accent, e.g. in a banner: white, or ink when that reads better. */
-    onAccent: contrastRatio(theme.accent, "#ffffff") >= contrastRatio(theme.accent, INK) ? "#ffffff" : INK,
+    onAccent,
     heading: HEADING_STYLES[theme.headingStyle],
     density,
     name: serifHeading ? { size: 30, weight: 500 } : { size: 25, weight: 600 },

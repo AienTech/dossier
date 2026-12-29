@@ -535,7 +535,7 @@
 /* Banner: the resume's header and the letter's sender on a block of the accent. */
 .banner :is(.header, .sender) {
   padding: calc(var(--u) * 22) calc(var(--u) * 24);
-  background: var(--accent);
+  background: var(--banner-bg, var(--accent));
   color: var(--on-accent);
 }
 
@@ -563,7 +563,7 @@
 
 .sidebarPanel {
   padding: calc(var(--u) * 14) calc(var(--u) * 12);
-  background: color-mix(in srgb, var(--accent) 7%, #fff);
+  background: color-mix(in srgb, var(--accent) 6.5%, transparent);
   box-decoration-break: clone;
 }
 

@@ -220,6 +220,29 @@ describe("ThemeBuilder", () => {
       expect(screen.getByRole("checkbox", { name: "A quote mark on the summary" })).toBeChecked();
       expect(screen.getByLabelText("The word")).toHaveValue("");
     });
+
+    it("selects a background pattern and configures unified or independent top and bottom reach", async () => {
+      const onChange = vi.fn();
+      const handlers = { onChange, onSave: vi.fn(), onCancel: vi.fn() };
+      const { rerender } = render(<ThemeBuilder draft={draftFrom(editorial)} saving={false} {...handlers} />);
+      expect(screen.queryByRole("radiogroup", { name: "Pattern size" })).toBeNull();
+      await userEvent.click(within(group("Background pattern")).getByRole("radio", { name: "Honeycomb" }));
+      expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ pattern: "hex" }));
+
+      onChange.mockClear();
+      rerender(<ThemeBuilder draft={{ ...draftFrom(editorial), pattern: "hex", patternTop: 165, patternBottom: 130 }} saving={false} {...handlers} />);
+      await userEvent.click(within(group("Pattern size")).getByRole("radio", { name: "Deep" }));
+      expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ patternTop: 305, patternBottom: 240 }));
+
+      fireEvent.change(screen.getByRole("slider", { name: "Max length (top & bottom)" }), { target: { value: "220" } });
+      expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ patternTop: 220, patternBottom: 220 }));
+
+      await userEvent.click(screen.getByRole("checkbox", { name: "Set top and bottom separately" }));
+      fireEvent.change(screen.getByRole("slider", { name: "Max length from top" }), { target: { value: "260" } });
+      expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ patternTop: 260, patternBottom: 130 }));
+      fireEvent.change(screen.getByRole("slider", { name: "Max length from bottom" }), { target: { value: "0" } });
+      expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ patternTop: 165, patternBottom: 0 }));
+    });
   });
 
   it("reports each change", async () => {

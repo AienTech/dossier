@@ -240,6 +240,15 @@ describe("printCss", () => {
     expect(resolveTheme({ ...editorial, edgeBar: true }, undefined, 2).paddingStart).toBe(78);
   });
 
+  it("enables bleed mode and resolves edge SVG layers when a pattern is set", () => {
+    const patterned = { ...theme("editorial"), pattern: "lattice", patternAccent: true, patternTop: 240, patternBottom: 0 };
+    const resolved = resolveTheme(patterned);
+    expect(resolved.bleed).toBe(true);
+    expect(resolved.sheetBackground).toContain("viewBox%3D%220%200%20640%20240%22");
+    expect(resolved.sheetBackground?.match(/data:image\/svg\+xml/g)).toHaveLength(1);
+    expect(printCss(patterned, "A4")).toContain("margin: 0;");
+  });
+
   it("converts page units to millimetres", () => {
     expect(unitsToMm(640, "A4")).toBe(210);
     expect(unitsToMm(640, "LETTER")).toBe(215.9);

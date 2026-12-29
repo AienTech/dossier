@@ -155,7 +155,7 @@ function ThemeThumbnail({
   userName: string;
   onSelect: () => void;
 }) {
-  const { split, columns, sidebarEnd, tintedSidebar, darkSidebar, sideHeadings, centered, banner, onAccent, timeline, sheetBackground, nameStyle, ornaments, panelAccent } = resolveTheme(theme);
+  const { split, columns, sidebarEnd, tintedSidebar, darkSidebar, sideHeadings, centered, banner, bannerBackground, onAccent, timeline, sheetBackground, nameStyle, ornaments, panelAccent } = resolveTheme(theme, theme.layout, 0, { preview: true });
   const accent = { background: theme.accent };
   // A large name (E35-8) is heavy and tight, in capitals where the theme sets them.
   const name = (
@@ -203,7 +203,7 @@ function ThemeThumbnail({
       >
         {ornaments.edgeBar && <span className="absolute inset-y-2 left-0 w-[6px]" style={accent} />}
         {banner ? (
-          <span className="-mx-1 flex flex-col rounded-[3px] px-2 py-1.5" style={accent}>
+          <span className="-mx-1 flex flex-col rounded-[3px] px-2 py-1.5" style={bannerBackground ? { background: bannerBackground } : accent}>
             {name}
           </span>
         ) : (
