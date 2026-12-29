@@ -4,6 +4,7 @@ import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { createContext, use, useState, type ReactNode } from "react";
 
+import { useLocale, useT } from "@/components/locale";
 import { cn } from "@/lib/cn";
 import { APPLICATION_SIDEBAR_COOKIE, rememberPreference, SIDEBAR_COOKIE } from "@/lib/ui-preferences";
 
@@ -43,6 +44,8 @@ export function SidebarFrame({
   brand: ReactNode;
   children: ReactNode;
 }) {
+  const t = useT();
+  const locale = useLocale();
   const onApplication = isApplicationScreen(usePathname());
   const [elsewhere, setElsewhere] = useState(initialCollapsed);
   const [onScreen, setOnScreen] = useState(initialApplicationCollapsed);
@@ -53,11 +56,13 @@ export function SidebarFrame({
   };
   const toggle = () => change(!collapsed);
   const Icon = collapsed ? PanelLeftOpen : PanelLeftClose;
+  const toggleLabel = collapsed ? t("Expand sidebar") : t("Collapse sidebar");
 
   return (
     <CollapsedContext value={{ collapsed, expand: () => change(false) }}>
       <aside
-        aria-label="Sidebar"
+        aria-label={t("Sidebar")}
+        lang={locale}
         data-collapsed={collapsed || undefined}
         className={cn(
           "group/sidebar sticky top-0 flex h-screen shrink-0 flex-col self-start overflow-x-hidden overflow-y-auto border-r border-line bg-sidebar motion-safe:transition-[width] motion-safe:duration-200",
@@ -83,8 +88,8 @@ export function SidebarFrame({
           <button
             type="button"
             onClick={toggle}
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={toggleLabel}
+            title={toggleLabel}
             className={cn(
               "grid size-7 shrink-0 place-items-center rounded-control text-muted hover:bg-hover hover:text-ink",
               collapsed &&

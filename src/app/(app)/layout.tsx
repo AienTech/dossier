@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 
+import { LocaleProvider } from "@/components/locale";
 import { PortalRegistry } from "@/components/portal-registry";
 import { countAgentQueue } from "@/lib/agent/view";
 import { checkAnnouncementsIfDue } from "@/lib/announcements/check";
@@ -10,6 +11,8 @@ import { sidebarStatuses } from "@/lib/applications-list";
 import { verifySession } from "@/lib/auth/session";
 import { isDesktopApp } from "@/lib/desktop";
 import { inboxCount } from "@/lib/google/inbox-data";
+import { loadLocale } from "@/lib/i18n/server";
+import { translator } from "@/lib/i18n/translate";
 import { portalInfo } from "@/lib/job-search/sources";
 import { readCatalogIfDue } from "@/lib/portals/catalog";
 import { loadInstalledPortals } from "@/lib/portals/installed";
@@ -58,7 +61,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   const origin = await requestOrigin();
   after(() => rememberOrigin(origin));
 
-  const [name, settings, jar] = await Promise.all([loadProfileName(), loadSettings(), cookies()]);
+  const [name, settings, jar, { locale, messages }] = await Promise.all([loadProfileName(), loadSettings(), cookies(), loadLocale()]);
   // A fresh install starts with the setup guide, once (E21).
   if (settings.setupGuide === null && opensSetupGuide({ guide: null, name, applications: await prisma.application.count() })) redirect("/welcome");
   // The backend's notices, if it's time to ask (it costs a page nothing until then).
@@ -82,12 +85,14 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   const statusCounts = new Map(byStatus.map((group) => [group.status, group._count._all]));
 
   return (
+    <LocaleProvider locale={locale} messages={messages}>
     <div className="flex min-h-screen">
       <a
         href="#main"
+        lang={locale}
         className="fixed top-3 left-3 z-50 -translate-y-[200%] rounded-control bg-primary px-4 py-2.5 text-sm font-medium text-on-primary hover:text-on-primary focus:translate-y-0"
       >
-        Skip to content
+        {translator(messages)("Skip to content")}
       </a>
       <Sidebar
         userName={userName}
@@ -128,5 +133,6 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       {/* Asked once, until answered (#172); nothing is sent before a yes. It waits while the setup guide is open. */}
       {askForUsagePing(settings) && !setupInProgress(settings.setupGuide) && <UsagePingDialog host={USAGE_PING_HOST} />}
     </div>
+    </LocaleProvider>
   );
 }

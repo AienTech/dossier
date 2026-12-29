@@ -5,8 +5,10 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
+import { useT } from "@/components/locale";
 import { statusParamValue, type StatusParam } from "@/lib/applications-list";
 import { cn } from "@/lib/cn";
+import type { Message } from "@/lib/i18n/translate";
 import { isCurrent, NAV, type NavItem } from "@/lib/nav";
 import { rememberPreference, STATUSES_COOKIE } from "@/lib/ui-preferences";
 
@@ -18,7 +20,7 @@ export type ApplicationsNav = {
   /** Every application that isn't archived. */
   total: number;
   /** Draft to Offer, then Closed, each with its count and link. */
-  statuses: { status: StatusParam; label: string; color: string; count: number; href: string }[];
+  statuses: { status: StatusParam; label: Message; color: string; count: number; href: string }[];
   /** Whether the statuses were left showing. */
   open: boolean;
 };
@@ -41,9 +43,10 @@ export function NavLinks({
   applications,
   profiles,
 }: { counts?: Record<string, number>; applications?: ApplicationsNav; profiles?: ProfilesNav } = {}) {
+  const t = useT();
   const collapsed = useSidebarCollapsed();
   return (
-    <nav aria-label="Main" className="flex flex-1 flex-col gap-1">
+    <nav aria-label={t("Main")} className="flex flex-1 flex-col gap-1">
       {NAV.map(({ label, items, profiles: profileGroup }, index) =>
         // Each profile by name (E27-5); the rail keeps the icons.
         profileGroup && profiles && !collapsed ? (
@@ -63,7 +66,7 @@ export function NavLinks({
               // Holds the label's place, so the groups stay apart with the labels hidden.
               <div aria-hidden="true" className="mx-2 my-[15px] h-px bg-line-card" />
             ) : (
-              <div className="px-2.5 pt-3.5 pb-1 text-xs font-medium text-muted">{label}</div>
+              <div className="px-2.5 pt-3.5 pb-1 text-xs font-medium text-muted">{t(label)}</div>
             ))}
           {/* The desktop app has no public pages: nobody else can reach it. */}
           {items.filter((item) => item.href !== "/public-page" || profiles?.publicPages !== false).map((item) =>
@@ -81,9 +84,11 @@ export function NavLinks({
 }
 
 function NavItemLink({ item, count }: { item: NavItem; count?: number }) {
+  const t = useT();
   const pathname = usePathname();
   const collapsed = useSidebarCollapsed();
-  const { href, label, icon: Icon } = item;
+  const { href, icon: Icon } = item;
+  const label = t(item.label);
   const active = isCurrent(item, pathname);
   return (
     <Link
@@ -102,7 +107,7 @@ function NavItemLink({ item, count }: { item: NavItem; count?: number }) {
           )}
         >
           {count}
-          <span className="sr-only"> waiting</span>
+          <span className="sr-only"> {t("waiting")}</span>
         </span>
       ) : null}
     </Link>
@@ -115,6 +120,7 @@ function NavItemLink({ item, count }: { item: NavItem; count?: number }) {
  * item and Applications is set in ink instead.
  */
 function ApplicationsItem({ item, applications }: { item: NavItem; applications: ApplicationsNav }) {
+  const t = useT();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const collapsed = useSidebarCollapsed();
@@ -124,11 +130,13 @@ function ApplicationsItem({ item, applications }: { item: NavItem; applications:
     rememberPreference(STATUSES_COOKIE, open ? "closed" : "open");
   };
 
-  const { href, label, icon: Icon } = item;
+  const { href, icon: Icon } = item;
+  const label = t(item.label);
   const inSection = isCurrent(item, pathname);
   const openStatus = pathname === "/applications" ? searchParams.get("status")?.toLowerCase() : undefined;
   const statusShown = applications.statuses.some(({ status }) => statusParamValue(status) === openStatus);
   const Chevron = open ? ChevronDown : ChevronRight;
+  const toggleLabel = open ? t("Hide statuses") : t("Show statuses");
 
   return (
     <>
@@ -154,8 +162,8 @@ function ApplicationsItem({ item, applications }: { item: NavItem; applications:
             onClick={toggle}
             aria-expanded={open}
             aria-controls="sidebar-statuses"
-            aria-label={open ? "Hide statuses" : "Show statuses"}
-            title={open ? "Hide statuses" : "Show statuses"}
+            aria-label={toggleLabel}
+            title={toggleLabel}
             className="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-[6px] text-muted hover:bg-hover hover:text-ink"
           >
             <Chevron size={14} aria-hidden="true" />
@@ -163,7 +171,7 @@ function ApplicationsItem({ item, applications }: { item: NavItem; applications:
         )}
       </div>
       {!collapsed && open && (
-        <ul id="sidebar-statuses" aria-label="Applications by status" className="mb-1 ml-[18px] flex flex-col border-l border-line-card pl-[9px]">
+        <ul id="sidebar-statuses" aria-label={t("Applications by status")} className="mb-1 ml-[18px] flex flex-col border-l border-line-card pl-[9px]">
           {applications.statuses.map(({ status, label: name, color, count, href: statusHref }) => {
             const current = statusParamValue(status) === openStatus;
             return (
@@ -177,7 +185,7 @@ function ApplicationsItem({ item, applications }: { item: NavItem; applications:
                   )}
                 >
                   <span aria-hidden="true" className="size-[7px] shrink-0 rounded-full" style={{ background: color }} />
-                  <span className="flex-1">{name}</span>
+                  <span className="flex-1">{t(name)}</span>
                   {/* Muted text is too faint on a selected row (globals.css): ink there. */}
                   <span className={cn("tabular-nums", current ? "text-ink" : "text-muted")}>{count}</span>
                 </Link>

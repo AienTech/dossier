@@ -1,5 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ptBR } from "@/lib/i18n/pt-BR";
+import { translator } from "@/lib/i18n/translate";
 import { createTestClient, resetDatabase, TEST_PROFILE_ID } from "@/test/db";
 
 const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
@@ -60,6 +62,8 @@ describe("Jump to's search (E27-6)", () => {
     expect((await searchJump("experience")).find((group) => group.label === "Profiles")!.results[0].href).toBe("/profile?section=experience");
     expect(labels(await searchJump("google"))).toMatchObject({ Settings: ["Google"] });
     expect(labels(await searchJump("inbox"))).toMatchObject({ Screens: ["Inbox"] });
+    // By the names the interface shows, in its language.
+    expect(labels(await searchJump("configuracoes", translator(ptBR)))).toMatchObject({ Telas: ["Configurações"] });
   });
 
   it("says nothing when nothing matches", async () => {

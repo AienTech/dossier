@@ -1,4 +1,5 @@
 import { ApplicationStatus, FunnelStage } from "@/generated/prisma/enums";
+import type { Message } from "@/lib/i18n/translate";
 import { FUNNEL_STAGES, STATUSES, statusInfo } from "@/lib/status";
 
 // The Applications screen (E9, E29): its view, status, search and sorting,
@@ -51,7 +52,7 @@ export const statusParamLabel = (status: StatusParam) => (status === "closed" ? 
  * other three, each with its count and link. Archived applications aren't
  * counted.
  */
-export function sidebarStatuses(counts: ReadonlyMap<ApplicationStatus, number>): { status: StatusParam; label: string; color: string; count: number; href: string }[] {
+export function sidebarStatuses(counts: ReadonlyMap<ApplicationStatus, number>): { status: StatusParam; label: Message; color: string; count: number; href: string }[] {
   const count = (statuses: readonly ApplicationStatus[]) => statuses.reduce((sum, status) => sum + (counts.get(status) ?? 0), 0);
   return [
     ...STATUSES.filter((status) => status.group === "in-progress").map(({ value, label, color }) => ({ status: value, label, color, count: count([value]), href: statusHref(value) })),

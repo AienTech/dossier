@@ -1,11 +1,16 @@
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { LocaleProvider } from "@/components/locale";
+import { ptBR } from "@/lib/i18n/pt-BR";
 import type { SectionStatus, SettingsStatus } from "@/lib/settings-status";
 
 import { SettingsOverview } from "./settings-overview";
 import { SettingsScreen } from "./settings-screen";
 
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ usePathname: () => "/settings", useRouter: () => ({ refresh }) }));
 vi.mock("next/link", () => ({ default: (props: React.ComponentProps<"a">) => <a {...props} /> }));
 
 const on = (note: string, state = note, meta = ""): SectionStatus => ({ tone: "on", state, meta, note, problem: null });
@@ -78,5 +83,32 @@ describe("SettingsOverview (E34-2)", () => {
   it("has no banner when nothing needs a look", () => {
     render(<SettingsOverview status={{ ...status, jobs: on("JSearch"), about: on("1.15.0") }} />);
     expect(screen.queryByRole("region", { name: "Needs a look" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Settings in another language", () => {
+  it("offers it on the overview, and remembers the choice in this browser", async () => {
+    render(<SettingsOverview status={status} />);
+    const language = screen.getByRole("combobox", { name: "Interface language" });
+    expect(language).toHaveValue("en");
+    await userEvent.selectOptions(language, "Português (Brasil)");
+    expect(document.cookie).toContain("dossier_language=pt-BR");
+    expect(refresh).toHaveBeenCalledOnce();
+    document.cookie = "dossier_language=; max-age=0; path=/";
+  });
+
+  it("translates the list, and marks what's still in English", () => {
+    render(
+      <LocaleProvider locale="pt-BR" messages={ptBR}>
+        <SettingsScreen section="data" status={status}>
+          <p>Section body</p>
+        </SettingsScreen>
+      </LocaleProvider>,
+    );
+    expect(screen.getByRole("heading", { level: 1, name: "Configurações" })).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Seções das configurações" });
+    expect(nav).toHaveAttribute("lang", "pt-BR");
+    expect(within(nav).getByRole("link", { name: "Dados e backups Ativado: Backed up today at 02:00" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByText("Backed up today at 02:00")).toHaveAttribute("lang", "en");
   });
 });
