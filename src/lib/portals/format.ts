@@ -58,7 +58,7 @@ export type ValueSpec =
       limit?: number;
       find?: string;
       where?: Record<string, string | number | boolean | null>;
-      clean?: "html" | "htmlText" | "markdown";
+      clean?: "html" | "htmlText" | "htmlMarkdown" | "markdown";
       split?: string;
       squash?: boolean;
       lower?: boolean;
@@ -98,10 +98,11 @@ const valueSpecSchema: z.ZodType<ValueSpec> = z.lazy(() =>
       where: z.record(z.string().max(100), literalSchema).optional(),
       /**
        * HTML to text on one line; HTML to text with its paragraphs and line
-       * breaks, for a whole posting (HTML sent escaped, "&lt;p&gt;", too); or
-       * light Markdown to text with its line breaks.
+       * breaks, for a whole posting (HTML sent escaped, "&lt;p&gt;", too);
+       * HTML to clean Markdown keeping headings, lists, emphasis and safe
+       * links; or light Markdown to text with its line breaks.
        */
-      clean: z.enum(["html", "htmlText", "markdown"]).optional(),
+      clean: z.enum(["html", "htmlText", "htmlMarkdown", "markdown"]).optional(),
       /** The part before this text: "Hamburg • via Stepstone" with "•". */
       split: z.string().min(1).max(10).optional(),
       /** Runs of spaces and line breaks as one space. */

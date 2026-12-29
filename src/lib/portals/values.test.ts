@@ -69,6 +69,7 @@ describe("values", () => {
     expect(read({ where: "Berlin" }, { path: "where", contains: "remote", then: true }, context)).toBeNull();
     expect(read({ html: "<p>One &amp; two</p><ul><li>Three</li></ul>" }, { path: "html", clean: "htmlText" }, context)).toBe("One & two\nThree");
     expect(read({ html: "&lt;p&gt;Escaped&lt;/p&gt;&lt;p&gt;Twice&lt;/p&gt;" }, { path: "html", clean: "htmlText" }, context)).toBe("Escaped\nTwice");
+    expect(read({ html: "<h2>Role</h2><p>Build <strong>APIs</strong>.</p><ul><li>Go</li></ul>" }, { path: "html", clean: "htmlMarkdown" }, context)).toBe("## Role\n\nBuild **APIs**.\n\n- Go");
     expect(read(item, { path: "day", as: "date" }, context)).toBe("2026-11-14T00:00:00.000Z");
     expect(read({ code: "DE" }, { path: "code", as: "countryName" }, context)).toBe("Germany");
     expect(read({ flag: "1" }, { path: "flag", in: ["1", 1, true] }, context)).toBe(true);

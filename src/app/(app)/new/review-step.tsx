@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { FitDetails } from "@/components/fit-details";
+import { PostingMarkdown } from "@/components/posting-markdown";
 import { ScoreRing } from "@/components/score-ring";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -356,7 +357,7 @@ const MARK: Record<MatchResult, string> = {
   gap: "bg-warning/18 border-warning",
 };
 
-/** The posting as pasted, each requirement marked where it says it, numbered as in How you fit (design 6b). */
+/** The posting as pasted, formatted as safe Markdown with each requirement marked where it says it (design 6b). */
 function PostingCard({ posting, postingUrl, match, onHide }: { posting: string; postingUrl: string; match: Match; onHide: () => void }) {
   const heading = useId();
   const highlights = useMemo(() => postingHighlights(posting, match.items.map((item) => item.requirement)), [posting, match]);
@@ -367,23 +368,6 @@ function PostingCard({ posting, postingUrl, match, onHide }: { posting: string; 
   } catch {
     // Not a link.
   }
-  const parts: ReactNode[] = [];
-  let at = 0;
-  for (const { start, end, index } of highlights) {
-    if (start > at) parts.push(posting.slice(at, start));
-    const result = match.items[index].result;
-    parts.push(
-      <span key={start}>
-        <mark className={cn("rounded-[2px] border-b-2 px-px text-ink", MARK[result])}>
-          <span className="sr-only">{result === "covered" ? "(covered) " : "(a gap) "}</span>
-          {posting.slice(start, end)}
-        </mark>
-        <sup className="ml-0.5 text-[10px] text-muted">{index + 1}</sup>
-      </span>,
-    );
-    at = end;
-  }
-  parts.push(posting.slice(at));
   return (
     <section aria-labelledby={heading} className={cn(card, "flex flex-col gap-4 px-6 py-5")}>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -399,7 +383,24 @@ function PostingCard({ posting, postingUrl, match, onHide }: { posting: string; 
           </button>
         </span>
       </div>
-      <div className="font-serif text-[15.5px] leading-[1.75] whitespace-pre-wrap text-ink">{parts}</div>
+      <PostingMarkdown
+        text={posting}
+        serif
+        className="text-[15.5px] leading-[1.75]"
+        highlights={highlights}
+        renderMark={(slice, { index }, isEnd) => {
+          const result = match.items[index].result;
+          return (
+            <span>
+              <mark className={cn("rounded-[2px] border-b-2 px-px text-ink", MARK[result])}>
+                <span className="sr-only">{result === "covered" ? "(covered) " : "(a gap) "}</span>
+                {slice}
+              </mark>
+              {isEnd && <sup className="ml-0.5 text-[10px] text-muted">{index + 1}</sup>}
+            </span>
+          );
+        }}
+      />
       {highlights.length < match.items.length && (
         <p className="border-t border-line pt-3 text-meta text-muted">
           {highlights.length === 0 ? "None of the requirements are" : `${match.items.length - highlights.length} of the requirements aren't`} marked: they&apos;re worded differently in the posting.
