@@ -90,8 +90,21 @@ function answerText(content: unknown): string {
 /** Whether the model thought before answering, in any of the ways servers report it. */
 function hasReasoning(completion: OpenAI.Chat.Completions.ChatCompletion): boolean {
   if ((completion.usage?.completion_tokens_details?.reasoning_tokens ?? 0) > 0) return true;
+  const promptTokens = completion.usage?.prompt_tokens;
+  const completionTokens = completion.usage?.completion_tokens;
+  const totalTokens = completion.usage?.total_tokens;
+  if (
+    typeof promptTokens === "number" &&
+    typeof completionTokens === "number" &&
+    typeof totalTokens === "number" &&
+    totalTokens > promptTokens + completionTokens
+  ) {
+    return true;
+  }
   const message = completion.choices[0]?.message as unknown as Record<string, unknown> | undefined;
   if (!message) return false;
+  const extraGoogle = (message.extra_content as { google?: { thought_signature?: unknown } } | undefined)?.google;
+  if (typeof extraGoogle?.thought_signature === "string" && extraGoogle.thought_signature.length > 0) return true;
   if (typeof message.reasoning_content === "string" && message.reasoning_content.length > 0) return true;
   if (typeof message.reasoning === "string" && message.reasoning.length > 0) return true;
   return Array.isArray(message.content) && message.content.some((chunk: { type?: unknown }) => chunk?.type === "thinking" || chunk?.type === "reasoning");
@@ -155,7 +168,7 @@ export class OpenAICompatibleProvider extends BaseProvider {
       noTemplateKwargs: false,
       noThinkingParam: false,
       lowestEffort: false,
-      thinks: false,
+      thinks: this.server?.thinks === true || /^(models\/)?gemini-/i.test(call.model),
       // A server that ignores a schema silently never says so: start where the model can see it.
       json: ignoresSchemas(this.baseURL, call.model) ? "prompt" : "schema",
     };
@@ -319,7 +332,14 @@ export class OpenAICompatibleProvider extends BaseProvider {
       { signal: call.signal },
     );
     // Thinking is in the completion tokens. Not every server sends a usage.
-    call.used({ input: completion.usage?.prompt_tokens ?? null, output: completion.usage?.completion_tokens ?? null });
+    const inTokens = completion.usage?.prompt_tokens ?? null;
+    const rawOutTokens = completion.usage?.completion_tokens ?? null;
+    const totalTokens = completion.usage?.total_tokens ?? null;
+    const outTokens =
+      inTokens !== null && rawOutTokens !== null && totalTokens !== null && totalTokens > inTokens + rawOutTokens
+        ? totalTokens - inTokens
+        : rawOutTokens;
+    call.used({ input: inTokens, output: outTokens });
     const choice = completion.choices[0];
     // Mistral says `model_length` when the context ran out instead.
     const finish: string | undefined = choice?.finish_reason;
