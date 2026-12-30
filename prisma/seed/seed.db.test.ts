@@ -46,7 +46,7 @@ describe("built-in seed", () => {
 
     expect((await basics()).name).toBe("Me");
     expect((await db.setting.findUniqueOrThrow({ where: { key: "paper" } })).value).toBe("LETTER");
-    expect(await db.theme.count()).toBe(17);
+    expect(await db.theme.count()).toBe(57);
     expect(await db.theme.findUniqueOrThrow({ where: { id: "classic" } })).toMatchObject({ accent: "#1d1c1a", headerStyle: "PLAIN", dateStyle: "INLINE" });
   });
 });
