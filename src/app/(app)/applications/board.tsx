@@ -23,6 +23,7 @@ import Link from "next/link";
 import { Popover } from "radix-ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { CompanyIcon } from "@/components/company-icon";
 import { ScoreRing } from "@/components/score-ring";
 import { toastResult } from "@/components/toast";
 import { buttonClassName } from "@/components/ui/button";
@@ -365,6 +366,7 @@ function CardFace({ row, lifted = false, onOpen }: { row: ApplicationRow; lifted
     >
       {/* Line 1: the company and the coverage ring; the ⋯ menu sits at the end. */}
       <p className="flex min-h-[22px] items-center gap-2 pr-7 text-label text-muted">
+        {row.company && <CompanyIcon company={row.company} size="sm" />}
         <span className="min-w-0 flex-1 truncate">{row.company || "No company"}</span>
         {row.archived && <span className="rounded-[6px] bg-track px-1.5 text-xs">Archived</span>}
         {row.match && <ScoreRing hit={row.match.hit} total={row.match.total} size="sm" />}
