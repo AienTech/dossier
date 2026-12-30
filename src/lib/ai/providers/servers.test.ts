@@ -13,6 +13,8 @@ describe("apiAddress", () => {
       ["https://opencode.ai/inference/go/v1", "https://opencode.ai/inference/go/v1"],
       ["https://opencode.ai/zen/v1", "https://opencode.ai/zen/v1"],
       ["https://api.deepseek.com", "https://api.deepseek.com"],
+      ["https://generativelanguage.googleapis.com", "https://generativelanguage.googleapis.com/v1beta/openai"],
+      ["https://generativelanguage.googleapis.com/v1beta/", "https://generativelanguage.googleapis.com/v1beta/openai"],
       ["http://llama:8080/v1/", "http://llama:8080/v1/"],
     ];
     expect(cases.map(([entered]) => [entered, apiAddress(entered)])).toEqual(cases);
@@ -31,6 +33,7 @@ describe("ignoresSchemas (#276)", () => {
 describe("serverAt", () => {
   it("knows a server by its domain and subdomains, not by lookalikes", () => {
     expect(serverAt("https://api.deepseek.com/v1")?.name).toBe("DeepSeek");
+    expect(serverAt("https://generativelanguage.googleapis.com/v1beta/openai")?.name).toBe("Google Gemini");
     expect(serverAt("https://deepseek.com")?.name).toBe("DeepSeek");
     expect(serverAt("https://notdeepseek.com/v1")).toBeUndefined();
     expect(serverAt("https://deepseek.com.example.org/v1")).toBeUndefined();

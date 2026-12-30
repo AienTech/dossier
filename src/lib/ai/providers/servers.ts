@@ -21,6 +21,8 @@ export type Server = {
   chat?: Record<string, unknown>;
   /** It takes a JSON schema in `response_format` without holding answers to it, so the schema goes in the prompt instead. */
   ignoresSchemas?: true;
+  /** Its models think inside max_tokens without saying so in OpenAI's reasoning fields, so give them thinking room upfront. */
+  thinks?: true;
 };
 
 export const SERVERS: readonly Server[] = [
@@ -65,6 +67,12 @@ export const SERVERS: readonly Server[] = [
     name: "Ollama Cloud",
     domain: "ollama.com",
     ignoresSchemas: true,
+  },
+  {
+    name: "Google Gemini",
+    domain: "generativelanguage.googleapis.com",
+    path: (path) => (/^(\/v1beta)?$/.test(path) ? "/v1beta/openai" : path),
+    thinks: true,
   },
 ];
 

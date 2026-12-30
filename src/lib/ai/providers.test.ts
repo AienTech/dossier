@@ -405,8 +405,8 @@ describe("OpenAICompatibleProvider", () => {
 
   it("leaves room for thinking when an answer comes back cut off with nothing in it, though the server doesn't say it thought", async () => {
     const requests = stubFetch(({ body }) => ((body as { max_tokens: number }).max_tokens > 16 ? openaiChat("OK") : openaiChat("", "length")));
-    const provider = new OpenAICompatibleProvider("OPENAI", "https://quiet-thinker.example/v1", "sk", "gemini-4", 60_000);
-    await expect(provider.test()).resolves.toMatchObject({ model: "gemini-4" });
+    const provider = new OpenAICompatibleProvider("OPENAI", "https://quiet-thinker.example/v1", "sk", "quiet-thinker", 60_000);
+    await expect(provider.test()).resolves.toMatchObject({ model: "quiet-thinker" });
     expect(requests.map(({ body }) => (body as { max_tokens: number }).max_tokens)).toEqual([16, 16 + 12_000]);
   });
 
@@ -981,5 +981,77 @@ describe("token counts (#290)", () => {
     const { entries, sink } = counted();
     await new MockProvider({ tokens: { input: 20, output: 1 }, onUsage: sink }).test();
     expect(entries).toEqual([{ task: "connection-check", provider: "MOCK", model: "mock-model", input: 20, output: 1 }]);
+  });
+});
+
+describe("Gemini thinking tokens and headroom", () => {
+  it("gives Google Gemini and gemini-* gateway models thinking headroom upfront", async () => {
+    const requests = stubFetch(() => openaiChat("Hello!"));
+    await new OpenAICompatibleProvider("OPENAI", "https://generativelanguage.googleapis.com", "key", "models/custom-flash", 60_000).complete(ask);
+    await new OpenAICompatibleProvider("OPENAI", "https://litellm-headroom.example/v1", "key", "gemini-3-flash", 60_000).complete(ask);
+    expect(requests.map((request) => (request.body as { max_tokens: number }).max_tokens)).toEqual([16_096, 16_096]);
+    expect(requests[0].url.href).toBe("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
+  });
+
+  it("retries partial cut-offs and accounts hidden thinking when total_tokens exceeds prompt + completion", async () => {
+    const requests = stubFetch(({ body }) => {
+      const maxTokens = (body as { max_tokens: number }).max_tokens;
+      return maxTokens > 4096
+        ? json({
+            id: "c2",
+            object: "chat.completion",
+            created: 0,
+            model: "proxy-thinker",
+            choices: [{ index: 0, message: { role: "assistant", content: "Complete answer." }, finish_reason: "stop" }],
+            usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 520 },
+          })
+        : json({
+            id: "c1",
+            object: "chat.completion",
+            created: 0,
+            model: "proxy-thinker",
+            choices: [{ index: 0, message: { role: "assistant", content: "Partial" }, finish_reason: "length" }],
+            usage: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 4196 },
+          });
+    });
+    const entries: UsageEntry[] = [];
+    const sink = (entry: UsageEntry) => {
+      entries.push(entry);
+    };
+    const provider = new OpenAICompatibleProvider("OPENAI", "https://hidden-tokens.example/v1", "key", "proxy-thinker", 60_000, sink);
+    expect(await provider.complete(ask)).toBe("Complete answer.");
+    expect(requests.map((request) => (request.body as { max_tokens: number }).max_tokens)).toEqual([4096, 16_096]);
+    expect(entries).toEqual([
+      { task: "connection-check", provider: "OPENAI", model: "proxy-thinker", input: 100, output: 4096 },
+      { task: "connection-check", provider: "OPENAI", model: "proxy-thinker", input: 100, output: 420 },
+    ]);
+  });
+
+  it("retries partial cut-offs when extra_content.google.thought_signature signals hidden thinking", async () => {
+    const requests = stubFetch(({ body }) => {
+      const maxTokens = (body as { max_tokens: number }).max_tokens;
+      return maxTokens > 4096
+        ? openaiChat("Finished answer.")
+        : json({
+            id: "c1",
+            object: "chat.completion",
+            created: 0,
+            model: "proxy-sig",
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: "assistant",
+                  content: "Partial",
+                  extra_content: { google: { thought_signature: "sig-abc" } },
+                },
+                finish_reason: "length",
+              },
+            ],
+          });
+    });
+    const provider = new OpenAICompatibleProvider("OPENAI", "https://thought-sig.example/v1", "key", "proxy-sig", 60_000);
+    expect(await provider.complete(ask)).toBe("Finished answer.");
+    expect(requests.map((request) => (request.body as { max_tokens: number }).max_tokens)).toEqual([4096, 16_096]);
   });
 });
