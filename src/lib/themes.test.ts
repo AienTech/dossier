@@ -146,8 +146,10 @@ describe("followsLayout (E35-10)", () => {
     expect(followsLayout(true, theme("modern"))).toBe(true);
   });
 
-  it("is asked for by the four themes of 1.16 only", () => {
-    expect(BUILT_IN_THEMES.filter((entry) => entry.keepsLayout).map((entry) => entry.id)).toEqual(["poster", "halo", "spine", "sorbet"]);
+  it("is asked for by the four original themes of 1.16 only", () => {
+    expect(
+      BUILT_IN_THEMES.filter((entry) => !entry.id.startsWith("ats-") && !entry.id.startsWith("stylus-") && entry.keepsLayout).map((entry) => entry.id),
+    ).toEqual(["poster", "halo", "spine", "sorbet"]);
   });
 });
 

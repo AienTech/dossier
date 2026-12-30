@@ -6,6 +6,16 @@
 // no DOM text nodes are added, PDF text extraction and job portals see only the
 // resume's own characters.
 
+export type ThemeCollection = "original" | "ats" | "stylus" | "custom";
+
+/** Classifies a theme into its picker and menu collection. */
+export function themeCollection(theme: { id: string; builtIn: boolean }): ThemeCollection {
+  if (!theme.builtIn) return "custom";
+  if (theme.id.startsWith("ats-")) return "ats";
+  if (theme.id.startsWith("stylus-")) return "stylus";
+  return "original";
+}
+
 export type ThemePatternId =
   | "lattice"
   | "nodes"
