@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
+import { CompanyIcon } from "@/components/company-icon";
 import { ScoreRing } from "@/components/score-ring";
 import { StatusDot } from "@/components/ui/status-dot";
 import type { ApplicationStatus } from "@/generated/prisma/enums";
@@ -92,9 +93,10 @@ export function Table({
                 <Link href={`/applications/${row.id}`} className="block truncate text-field font-medium text-ink">
                   {row.role}
                 </Link>
-                <span className="block truncate text-meta text-muted">
-                  {row.company}
-                  {row.archived && <span className="ml-2 rounded-[6px] bg-track px-1.5 text-xs">Archived</span>}
+                <span className="mt-0.5 flex items-center gap-1.5 truncate text-meta text-muted">
+                  {row.company && <CompanyIcon company={row.company} size="sm" />}
+                  <span className="truncate">{row.company}</span>
+                  {row.archived && <span className="ml-0.5 flex-none rounded-[6px] bg-track px-1.5 text-xs">Archived</span>}
                 </span>
               </td>
               <td className="py-3.5 pr-4">

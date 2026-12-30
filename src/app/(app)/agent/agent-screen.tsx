@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type ReactNode } from "react";
 
+import { CompanyIcon } from "@/components/company-icon";
 import { FilterChip, FilterChips, listingList, listingPreview, ListingRow, listingScreen, listingSplit, ListingTabs, PreviewBody, PreviewCard, PreviewFacts, PreviewHeader, PreviewReasons, RowTag, SourceBar } from "@/components/listing";
 import { PageHeader } from "@/components/page-header";
 import { ScoreRing } from "@/components/score-ring";
@@ -242,12 +243,17 @@ export function AgentScreen({ view, tab = "drafts" }: { view: AgentView; tab?: A
                             {candidate.estimate && <FitEstimateBadge score={candidate.estimate.score} />}
                           </span>
                         ) : (
-                          <span aria-hidden="true" className="block h-7 w-11 rounded-full border border-dashed border-line-strong" />
+                          <CompanyIcon company={candidate.company} url={candidate.url} size="md" />
                         )
                       }
                       title={candidate.title}
                       tag={tab === "drafts" ? <RowTag tone="success">Draft</RowTag> : undefined}
-                      sub={[candidate.company, candidate.facts].filter(Boolean).join(" · ")}
+                      sub={
+                        <span className="inline-flex min-w-0 items-center gap-1.5 align-middle">
+                          {candidate.coverage.total > 0 && candidate.company && <CompanyIcon company={candidate.company} url={candidate.url} size="sm" />}
+                          <span className="truncate">{[candidate.company, candidate.facts].filter(Boolean).join(" · ")}</span>
+                        </span>
+                      }
                       meta={
                         tab === "skipped"
                           ? candidate.why
@@ -323,7 +329,12 @@ function AgentPreview({
         id={headingId}
         kicker={kicker}
         title={candidate.title}
-        sub={[candidate.company, candidate.facts].filter(Boolean).join(" · ")}
+        sub={
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            {candidate.company && <CompanyIcon company={candidate.company} url={candidate.url} size="sm" />}
+            <span>{[candidate.company, candidate.facts].filter(Boolean).join(" · ")}</span>
+          </span>
+        }
         actions={
           <>
             {tab === "drafts" && candidate.applicationId && (
