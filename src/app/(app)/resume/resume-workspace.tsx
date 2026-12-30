@@ -165,6 +165,13 @@ export function ResumeWorkspace({
     // Customize starts from the theme in use; leaving it discards the draft.
     setDraft(next === "customize" ? (draft ?? draftFrom(base)) : null);
     setPanel(next);
+    if (next === "themes") {
+      requestAnimationFrame(() =>
+        panelArea.current?.querySelector<HTMLElement>("[data-in-use]")?.scrollIntoView?.({ block: "nearest" }),
+      );
+    } else if (panelArea.current) {
+      panelArea.current.scrollTop = 0;
+    }
   };
 
   const selectTheme = async (id: string) => {
@@ -244,6 +251,7 @@ export function ResumeWorkspace({
 
   return (
     <ProfileIdProvider value={profileId}>
+      <div className="flex flex-1 flex-col min-[1040px]:h-panel min-[1040px]:min-h-[600px] min-[1040px]:flex-none">
       <PageHeader
         breadcrumb={[{ label: "Profile", href: `/profile?profile=${profileId}` }, { label: "Base resume" }]}
         title="Base resume"
@@ -258,9 +266,10 @@ export function ResumeWorkspace({
           </div>
         }
       />
-      <div className="@container flex flex-1 flex-wrap border-t border-line">
+      <div className="@container relative flex flex-1 flex-wrap border-t border-line min-[1040px]:min-h-0 min-[1040px]:flex-nowrap min-[1040px]:overflow-hidden">
         <DocumentPreview
           zoomControls
+          className="min-[1040px]:h-full min-[1040px]:min-h-0"
           label={theme.name}
           meta={(pages) => `PDF preview · ${PAPER_SIZES[paper].label} · ${pages} ${pages === 1 ? "page" : "pages"}${fit > 0 ? " · squeezed to fit" : ""}`}
           onPages={onPages}
@@ -302,8 +311,10 @@ export function ResumeWorkspace({
         <aside
           ref={panelArea}
           aria-label="Theme and sections"
-          className="flex flex-[1_0_300px] flex-col gap-6 border-t border-line bg-paper px-7 pt-7 pb-12 @min-[780px]:border-t-0 @min-[780px]:border-l"
+          // No vertical padding on the scroll container, so sticky bars meet its edges flush.
+          className="relative flex w-full flex-[1_0_300px] flex-col gap-6 border-t border-line bg-paper px-7 py-0 @min-[780px]:border-t-0 @min-[780px]:border-l min-[1040px]:h-full min-[1040px]:w-[368px] min-[1040px]:flex-none min-[1040px]:overflow-y-auto min-[1040px]:overscroll-contain xl:w-[392px]"
         >
+          <div className="flex flex-col gap-6 pt-7">
           <Toggle
             label="Fit to one page"
             description={
@@ -359,13 +370,16 @@ export function ResumeWorkspace({
               </Select>
             )}
           </fieldset>
+          </div>
           <Tabs value={panel} onValueChange={(value) => openPanel(value as Panel)} className="flex flex-col gap-6">
-            <TabsList variant="segmented">
-              <TabsTrigger value="themes">Themes</TabsTrigger>
-              <TabsTrigger value="customize">Customize</TabsTrigger>
-              <TabsTrigger value="sections">Sections</TabsTrigger>
-            </TabsList>
-            <TabsContent value="themes">
+            <div className="sticky top-0 z-20 -mx-7 border-b border-line bg-paper px-7 py-2.5">
+              <TabsList variant="segmented">
+                <TabsTrigger value="themes">Themes</TabsTrigger>
+                <TabsTrigger value="customize">Customize</TabsTrigger>
+                <TabsTrigger value="sections">Sections</TabsTrigger>
+              </TabsList>
+            </div>
+            <TabsContent value="themes" className="pb-12">
               <ThemePicker
                 themes={themes}
                 activeId={theme.id}
@@ -391,7 +405,7 @@ export function ResumeWorkspace({
                 />
               )}
             </TabsContent>
-            <TabsContent value="sections">
+            <TabsContent value="sections" className="pb-12">
               <SectionsPanel
                 profile={profile}
                 includeReferences={includeReferences}
@@ -403,6 +417,7 @@ export function ResumeWorkspace({
             </TabsContent>
           </Tabs>
         </aside>
+      </div>
       </div>
       <ConfirmDialog
         open={deleting !== null}
