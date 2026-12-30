@@ -25,7 +25,7 @@ import { keepFound, portalsOf, postingsOfSearch, withStates } from "@/lib/librar
 import { logServerError } from "@/lib/log";
 import { loadInstalledPortals } from "@/lib/portals/installed";
 import { prisma } from "@/lib/prisma";
-import { loadSettings } from "@/lib/settings-data";
+import { loadLeaveOutLists } from "@/lib/settings-data";
 
 // Searches kept until the user removes them (E14-10): what was asked, each
 // portal's state and what to ask it next. A search asks every portal
@@ -165,7 +165,7 @@ export async function loadSearch(id?: string, { timeZone, now = new Date() }: { 
     source,
     query: queryOf(search.query),
     ranAt: ranAtLabel(search.createdAt, timeZone, now),
-    postings: leaveOut(shown, await loadSettings(), ({ state }) => state.saved || state.applicationId !== null).postings,
+    postings: leaveOut(shown, await loadLeaveOutLists(), ({ state }) => state.saved || state.applicationId !== null).postings,
     // A source that's no longer listed (#269) keeps what it found, without Show more.
     next: portal && isJobSource(source) ? portal.next : null,
     portals: jobId ? portals : portals.map(stopped),

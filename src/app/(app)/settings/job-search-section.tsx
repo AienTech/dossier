@@ -19,11 +19,12 @@ import { Toggle } from "@/components/ui/toggle";
 import { EMPLOYERS_MOST } from "@/lib/job-search/employers";
 import type { JobSource, JSearchHost } from "@/lib/job-search/search";
 import { excludedSite, SITES_MOST, sitesFromText } from "@/lib/job-search/sites";
+import { TITLE_TERMS_MOST } from "@/lib/job-search/title-filters";
 import { FREEHIRE_URL, JSEARCH_KEY_URLS, type JobSearchSettingsView, type PortalFieldView, type PortalView } from "@/lib/job-search/sources";
 import { cn } from "@/lib/cn";
 import { ARCHIVE_DAYS, DEFAULT_ARCHIVE_DAYS } from "@/lib/settings";
 
-import { keepWithdrawnPortal, removePortal, saveExcludedEmployers, saveExcludedSites, savePortalField, savePortalKey, setPortalOn, testPortal, updatePortal, updateSettings } from "./actions";
+import { keepWithdrawnPortal, removePortal, saveExcludedEmployers, saveExcludedSites, saveExcludedTitleTerms, savePortalField, savePortalKey, setPortalOn, testPortal, updatePortal, updateSettings } from "./actions";
 import { AddPortal } from "./add-portal";
 import { BrowsePortals } from "./browse-portals";
 import { SettingsSectionIntro } from "./settings-screen";
@@ -129,6 +130,9 @@ export function JobSearchSection({
   excludedEmployers = [],
   excludedSites = [],
   knownSites = [],
+  excludedTitleTerms = [],
+  matchProfileLanguages = false,
+  spokenLanguages = [],
 }: {
   initial: JobSearchSettingsView;
   archiveDays?: number;
@@ -138,10 +142,28 @@ export function JobSearchSection({
   excludedSites?: readonly string[];
   /** The sites the postings here are from, to add with a click. */
   knownSites?: readonly string[];
+  /** "Leave out titles with these words", as saved. */
+  excludedTitleTerms?: readonly string[];
+  /** "Only postings in my spoken languages", as saved. */
+  matchProfileLanguages?: boolean;
+  /** Languages listed on Profile → Languages, shown in the toggle description. */
+  spokenLanguages?: readonly string[];
 }) {
   const track = useTrackSave();
   const [view, setView] = useState(initial);
   const [days, setDays] = useState(archiveDays);
+  const [onlySpoken, setOnlySpoken] = useState(matchProfileLanguages);
+
+  const changeOnlySpoken = (next: boolean) => {
+    const before = onlySpoken;
+    setOnlySpoken(next);
+    void track(updateSettings({ matchProfileLanguages: next })).then((result) => {
+      if (!result.ok) {
+        setOnlySpoken(before);
+        toast(result.error);
+      }
+    });
+  };
 
   const changeDays = (next: number) => {
     const before = days;
@@ -188,6 +210,19 @@ export function JobSearchSection({
         </Card>
         <ExcludedEmployers initial={excludedEmployers} track={track} />
         <ExcludedSites initial={excludedSites} known={knownSites} track={track} />
+        <Card className="flex flex-col gap-3">
+          <Toggle
+            label={<span className="text-[15px] font-medium">Only postings in my spoken languages</span>}
+            description={
+              spokenLanguages.length > 0
+                ? `Leaves out postings whose title explicitly requires another language (using Profile → Languages: ${spokenLanguages.join(", ")}).`
+                : "Add languages in Profile → Languages to enable filtering titles that require an unlisted language."
+            }
+            checked={onlySpoken}
+            onCheckedChange={changeOnlySpoken}
+          />
+        </Card>
+        <ExcludedTitleTerms initial={excludedTitleTerms} track={track} />
       </div>
     </>
   );
@@ -465,6 +500,35 @@ function ExcludedSites({ initial, known, track }: { initial: readonly string[]; 
           ))}
         </div>
       )}
+    </Card>
+  );
+}
+
+/**
+ * "Leave out titles with these words": words or phrases, one a line, matched
+ * as contiguous whole words. Saved when the field is left.
+ */
+function ExcludedTitleTerms({ initial, track }: { initial: readonly string[]; track: ReturnType<typeof useTrackSave> }) {
+  const [text, setText] = useState(initial.join("\n"));
+  const saved = useRef(initial.join("\n"));
+  const save = async () => {
+    if (text.trim() === saved.current.trim()) return;
+    const result = toastResult(await track(saveExcludedTitleTerms({ text })));
+    if (!result.ok) return;
+    saved.current = result.data.terms.join("\n");
+    setText(saved.current);
+  };
+  return (
+    <Card className="flex flex-col gap-3">
+      <Textarea
+        label="Leave out titles with these words"
+        hint={`One word or phrase a line, up to ${TITLE_TERMS_MOST}. Matched as whole words in posting titles; what you saved or applied for stays.`}
+        placeholder={"Engagement Manager\nCustomer Success Manager"}
+        textareaClassName="min-h-28"
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onBlur={() => void save()}
+      />
     </Card>
   );
 }

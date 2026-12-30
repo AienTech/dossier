@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobSource } from "@/lib/job-search/search";
 import { SOURCE_INFO, type JobKeyState, type JobSearchSettingsView, type PortalView } from "@/lib/job-search/sources";
 
-import { browsePortals, installFromCatalog, installPortalConfig, keepWithdrawnPortal, previewPortal, removePortal, saveExcludedEmployers, saveExcludedSites, savePortalField, savePortalKey, setPortalOn, testPortal, updatePortal, updateSettings } from "./actions";
+import { browsePortals, installFromCatalog, installPortalConfig, keepWithdrawnPortal, previewPortal, removePortal, saveExcludedEmployers, saveExcludedSites, saveExcludedTitleTerms, savePortalField, savePortalKey, setPortalOn, testPortal, updatePortal, updateSettings } from "./actions";
 import { PortalCatalog } from "./browse-portals";
 import { JobSearchSection } from "./job-search-section";
 
@@ -24,6 +24,7 @@ vi.mock("./actions", () => ({
   keepWithdrawnPortal: vi.fn(),
   saveExcludedEmployers: vi.fn(),
   saveExcludedSites: vi.fn(),
+  saveExcludedTitleTerms: vi.fn(),
 }));
 vi.mock("@/components/toast", () => ({ toast: vi.fn(), toastResult: (result: unknown) => result }));
 
@@ -60,7 +61,7 @@ describe("JobSearchSection", () => {
   it("lists every portal with its own switch, all off by default", () => {
     render(<JobSearchSection initial={viewOf()} />);
     expect(screen.getByRole("heading", { name: "Job search" })).toBeInTheDocument();
-    expect(screen.getAllByRole("switch").map((toggle) => toggle.getAttribute("aria-checked"))).toEqual(["false", "false", "false", "false"]);
+    expect(screen.getAllByRole("switch").map((toggle) => toggle.getAttribute("aria-checked"))).toEqual(["false", "false", "false", "false", "false"]);
     for (const name of ["JSearch", "Adzuna", "FreeHire", "Bundesagentur für Arbeit"]) expect(screen.getByRole("switch", { name: new RegExp(`^${name}`) })).toBeInTheDocument();
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Test connection/ })).not.toBeInTheDocument();
@@ -367,6 +368,18 @@ describe("the catalog (E23-4, E23-5)", () => {
     await userEvent.click(update);
     expect(updatePortal).toHaveBeenCalledWith({ portal: "JSEARCH", approvedHosts: ["cdn.jsearch.example"] });
     await waitFor(() => expect(screen.queryByText(/Update available/)).not.toBeInTheDocument());
+  });
+
+  it("saves spoken-language toggle and excluded title terms", async () => {
+    vi.mocked(updateSettings).mockResolvedValue({ ok: true, data: null });
+    vi.mocked(saveExcludedTitleTerms).mockResolvedValue({ ok: true, data: { terms: ["Engagement Manager"] } });
+    render(<JobSearchSection initial={viewOf()} spokenLanguages={["English", "Portuguese"]} />);
+    await userEvent.click(screen.getByRole("switch", { name: /Only postings in my spoken languages/ }));
+    expect(updateSettings).toHaveBeenCalledWith({ matchProfileLanguages: true });
+    const box = screen.getByRole("textbox", { name: "Leave out titles with these words" });
+    await userEvent.type(box, "Engagement Manager");
+    await userEvent.tab();
+    await waitFor(() => expect(saveExcludedTitleTerms).toHaveBeenCalledWith({ text: "Engagement Manager" }));
   });
 
   it("says a withdrawn portal is paused, and why, until it's kept", async () => {
