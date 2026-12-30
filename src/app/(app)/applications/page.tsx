@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { laneNotes, listSummary, resolveListParams, sidebarStatuses, statusesShown, statusSummary } from "@/lib/applications-list";
+import { laneNotes, listSummary, multiStatusSummary, resolveListParams, sidebarStatuses, statusesShown, statusSummary } from "@/lib/applications-list";
 import { loadApplicationRows } from "@/lib/applications-data";
 import { calendarInUse } from "@/lib/google/availability";
 import { waitingByApplication } from "@/lib/google/inbox-data";
@@ -13,8 +13,8 @@ import { ApplicationsScreen } from "./applications-screen";
 export const metadata: Metadata = { title: "Applications" };
 
 /**
- * Every application, on a board or in a list (PRD §6.6), or one status's
- * (E29-1): its title, a line on what stands out, and the status tabs.
+ * Every application, on a board or in a list (PRD §6.6), or one or more
+ * statuses (E29-1): its title, a line on what stands out, and the status pills.
  */
 export default async function ApplicationsPage({ searchParams }: PageProps<"/applications">) {
   const [settings, timeZone, replies, calendar] = await Promise.all([
@@ -35,14 +35,20 @@ export default async function ApplicationsPage({ searchParams }: PageProps<"/app
   const current = all.filter((row) => !row.archived);
   const counts = new Map<(typeof current)[number]["status"], number>();
   for (const row of current) counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
+  const closedCounts = {
+    ACCEPTED: counts.get("ACCEPTED") ?? 0,
+    REJECTED: counts.get("REJECTED") ?? 0,
+    DECLINED: counts.get("DECLINED") ?? 0,
+  };
 
   return (
     <ApplicationsScreen
       params={params}
-      // The board keeps every lane, with the status's own picked out (E29-6); a list shows only that status.
+      // The board keeps every lane (folding unselected ones when multi-status); a list shows only matching statuses.
       rows={params.view === "board" ? found : found.filter((row) => statusesShown(params).includes(row.status))}
       tabs={{ all: current.length, statuses: sidebarStatuses(counts) }}
-      summary={params.status ? statusSummary(params.status, current) : listSummary(current.map((row) => row.status))}
+      closedCounts={closedCounts}
+      summary={params.statuses?.length ? multiStatusSummary(params.statuses, current) : params.status ? statusSummary(params.status, current) : listSummary(current.map((row) => row.status))}
       empty={current.length === 0 && all.length === 0 && archived === 0}
       archivedCount={archived}
       laneNotes={laneNotes(current)}

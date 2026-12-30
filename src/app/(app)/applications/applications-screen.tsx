@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useOptimistic, useRef, useState, useTransition, type ReactNode } from "react";
@@ -8,12 +9,31 @@ import { changeStatus } from "@/components/change-status";
 
 import { PageHeader } from "@/components/page-header";
 import { buttonClassName } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { toastResult } from "@/components/toast";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { StatusDot } from "@/components/ui/status-dot";
 import type { ApplicationStatus } from "@/generated/prisma/enums";
 import type { ApplicationRow } from "@/lib/applications-data";
-import { listHref, statusesIn, statusParamLabel, type ListParams, type StatusParam, type View } from "@/lib/applications-list";
+import {
+  listHref,
+  multiStatusTitle,
+  selectedStatuses,
+  statusesIn,
+  statusParamLabel,
+  toggleStatusSelection,
+  type ListParams,
+  type StatusParam,
+  type View,
+} from "@/lib/applications-list";
 import { cn } from "@/lib/cn";
+import { statusInfo } from "@/lib/status";
 
 import { rememberListView, reorderBoard } from "./actions";
 import { Board } from "./board";
@@ -26,6 +46,8 @@ export type ApplicationsScreenProps = {
   rows: ApplicationRow[];
   /** The status tabs (E29-1): every application that isn't archived, then each status's. */
   tabs: { all: number; statuses: { status: StatusParam; label: string; color: string; count: number; href: string }[] };
+  /** Counts for individual closed statuses inside the Closed split menu. */
+  closedCounts?: Partial<Record<"ACCEPTED" | "REJECTED" | "DECLINED", number>>;
   summary: string;
   /** No applications at all yet. */
   empty: boolean;
@@ -51,7 +73,7 @@ const SEARCH_DELAY_MS = 250;
  * the search and the status tabs. Every change goes into the URL and the
  * server answers with the matching applications.
  */
-export function ApplicationsScreen({ params, rows, tabs, summary, empty, archivedCount, laneNotes, calendar = false }: ApplicationsScreenProps) {
+export function ApplicationsScreen({ params, rows, tabs, closedCounts, summary, empty, archivedCount, laneNotes, calendar = false }: ApplicationsScreenProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [query, setQuery] = useState(params.q);
@@ -116,14 +138,31 @@ export function ApplicationsScreen({ params, rows, tabs, summary, empty, archive
   // its own; the list scrolls with the page.
   const board = !empty && rows.length > 0 && params.view === "board";
   const status = params.status;
-  // A tab keeps the view, the search and "Show archived".
-  const tabHref = (to: StatusParam | null) => listHref({ ...params, q: query.trim(), status: to, view: to ? "list" : params.view });
+  const active = selectedStatuses(params);
+  const multi = params.statuses && params.statuses.length > 0 ? params.statuses : null;
+  const closedList = statusesIn("closed");
+  const closedActiveCount = closedList.filter((value) => active.includes(value)).length;
+  // Clicking a pill toggles it while keeping the current view, search and archived toggle.
+  const tabHref = (to: StatusParam | null) => {
+    if (to === null) return listHref({ ...params, q: query.trim(), status: null, statuses: undefined });
+    const next = toggleStatusSelection(params, to);
+    return listHref({ ...params, q: query.trim(), status: next.status, statuses: next.statuses, view: params.view });
+  };
 
   return (
     <div className={cn("flex flex-col", board ? "h-panel min-h-[520px]" : "flex-1")}>
       <PageHeader
         title={
-          status ? (
+          multi ? (
+            <span className="flex flex-wrap items-center gap-3">
+              <span aria-hidden="true" className="flex items-center gap-1.5">
+                {multi.slice(0, 5).map((value) => (
+                  <span key={value} className="size-2.5 shrink-0 rounded-full" style={{ background: statusInfo(value).color }} />
+                ))}
+              </span>
+              {multiStatusTitle(multi)}
+            </span>
+          ) : status ? (
             <span className="flex items-center gap-3">
               <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ background: tabs.statuses.find((tab) => tab.status === status)?.color }} />
               {statusParamLabel(status)}
@@ -162,12 +201,62 @@ export function ApplicationsScreen({ params, rows, tabs, summary, empty, archive
               onKeyDown={(event) => event.key === "Enter" && go({ q: query.trim() }, { replace: true })}
               className="min-w-[180px] flex-[0_1_260px] rounded-control border border-line-input bg-input px-3 py-2.5 text-sm placeholder:text-muted focus-visible:border-primary focus-visible:outline-offset-0"
             />
-            {/* The sidebar's statuses, as tabs (E29-1). */}
+            {/* Independent multi-status toggle pills (E29-1 + multi-status filter). */}
             <nav aria-label="Statuses" className="flex flex-wrap gap-1.5">
-              <StatusTab href={tabHref(null)} current={!status} label="All" count={tabs.all} />
-              {tabs.statuses.map((tab) => (
-                <StatusTab key={tab.status} href={tabHref(tab.status)} current={status === tab.status} label={tab.label} count={tab.count} color={tab.color} />
-              ))}
+              <StatusTab href={tabHref(null)} current={active.length === 0} label="All" count={tabs.all} />
+              {tabs.statuses.map((tab) =>
+                tab.status === "closed" ? (
+                  <div key={tab.status} className="inline-flex items-stretch">
+                    <StatusTab
+                      href={tabHref("closed")}
+                      current={closedActiveCount === closedList.length}
+                      partial={closedActiveCount > 0 && closedActiveCount < closedList.length}
+                      label={tab.label}
+                      count={tab.count}
+                      color={tab.color}
+                      className="rounded-r-none"
+                    />
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        type="button"
+                        aria-label="Choose closed statuses"
+                        className={cn(
+                          "grid place-items-center rounded-r-control border border-l-0 px-2 text-muted hover:bg-hover hover:text-ink data-[state=open]:border-primary data-[state=open]:text-ink",
+                          closedActiveCount > 0 ? "border-primary bg-selected text-ink" : "border-line-field bg-card hover:border-line-strong",
+                        )}
+                      >
+                        <ChevronDown size={14} aria-hidden="true" />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start">
+                        <DropdownMenuLabel>Closed statuses</DropdownMenuLabel>
+                        {closedList.map((value) => (
+                          <DropdownMenuCheckboxItem
+                            key={value}
+                            checked={active.includes(value)}
+                            onSelect={(event) => {
+                              event.preventDefault();
+                              go(toggleStatusSelection(params, value));
+                            }}
+                          >
+                            <StatusDot status={value} />
+                            <span className="flex-1">{statusInfo(value).label}</span>
+                            <span className="text-xs text-muted tabular-nums">{closedCounts?.[value as "ACCEPTED" | "REJECTED" | "DECLINED"] ?? 0}</span>
+                          </DropdownMenuCheckboxItem>
+                        ))}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                ) : (
+                  <StatusTab
+                    key={tab.status}
+                    href={tabHref(tab.status)}
+                    current={active.includes(tab.status)}
+                    label={tab.label}
+                    count={tab.count}
+                    color={tab.color}
+                  />
+                ),
+              )}
             </nav>
             {archivedCount > 0 && (
               <button
@@ -187,10 +276,20 @@ export function ApplicationsScreen({ params, rows, tabs, summary, empty, archive
             {rows.length === 0 ? (
               <Nothing>{params.q ? `No applications match “${params.q}”.` : "Nothing in this view yet."}</Nothing>
             ) : board ? (
-              <Board rows={shown} statuses={statusesIn("all")} onMove={move} onReorder={reorder} notes={laneNotes} openClosed={status === "closed"} calendar={calendar} highlight={status} />
+              <Board
+                rows={shown}
+                statuses={statusesIn("all")}
+                onMove={move}
+                onReorder={reorder}
+                notes={laneNotes}
+                openClosed={status === "closed"}
+                calendar={calendar}
+                highlight={status}
+                selectedStatuses={multi ?? undefined}
+              />
             ) : (
-              // A status's own columns (E29-2); All and Closed keep the general list.
-              hasOwnColumns(status) ? (
+              // A single in-progress status keeps its own columns (E29-2); All, Closed and multi-status use the general table.
+              hasOwnColumns(status) && !multi ? (
                 <StatusTable status={status} rows={shown} onMove={move} />
               ) : (
                 <Table rows={shown} sort={params.sort} onSort={(sort) => go({ sort })} onMove={move} />
@@ -203,15 +302,32 @@ export function ApplicationsScreen({ params, rows, tabs, summary, empty, archive
   );
 }
 
-/** One status tab: its dot, name and count; the one on show is marked. */
-function StatusTab({ href, current, label, count, color }: { href: string; current: boolean; label: string; count: number; color?: string }) {
+/** One status pill: its dot, name and count; active pills are highlighted. */
+function StatusTab({
+  href,
+  current,
+  partial = false,
+  label,
+  count,
+  color,
+  className,
+}: {
+  href: string;
+  current: boolean;
+  partial?: boolean;
+  label: string;
+  count: number;
+  color?: string;
+  className?: string;
+}) {
   return (
     <Link
       href={href}
       aria-current={current ? "page" : undefined}
       className={cn(
         "flex items-center gap-1.5 rounded-control border px-3 py-2 text-control text-ink no-underline",
-        current ? "border-primary bg-selected font-medium" : "border-line-field bg-card hover:border-line-strong hover:bg-hover",
+        current || partial ? "border-primary bg-selected font-medium" : "border-line-field bg-card hover:border-line-strong hover:bg-hover",
+        className,
       )}
     >
       {color && <span aria-hidden="true" className="size-[7px] rounded-full" style={{ background: color }} />}

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
-import { statusParamValue, type StatusParam } from "@/lib/applications-list";
+import { normalizeStatusSelection, parseStatusList, statusParamValue, type StatusParam } from "@/lib/applications-list";
 import { cn } from "@/lib/cn";
 import { isCurrent, NAV, type NavItem } from "@/lib/nav";
 import { rememberPreference, STATUSES_COOKIE } from "@/lib/ui-preferences";
@@ -126,8 +126,9 @@ function ApplicationsItem({ item, applications }: { item: NavItem; applications:
 
   const { href, label, icon: Icon } = item;
   const inSection = isCurrent(item, pathname);
-  const openStatus = pathname === "/applications" ? searchParams.get("status")?.toLowerCase() : undefined;
-  const statusShown = applications.statuses.some(({ status }) => statusParamValue(status) === openStatus);
+  const normalized = pathname === "/applications" ? normalizeStatusSelection(parseStatusList(searchParams.getAll("status"))) : null;
+  const openStatus = normalized?.status ? statusParamValue(normalized.status) : undefined;
+  const statusShown = Boolean(normalized && (normalized.status || normalized.statuses?.length));
   const Chevron = open ? ChevronDown : ChevronRight;
 
   return (

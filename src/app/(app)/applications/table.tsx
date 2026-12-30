@@ -104,10 +104,10 @@ export function Table({
                     aria-label={`Status of ${[row.role, row.company].filter(Boolean).join(", ")}`}
                     value={row.status}
                     onChange={(event) => onMove(row, event.target.value as ApplicationStatus)}
-                    className="-ml-1.5 min-w-0 flex-1 cursor-pointer appearance-none rounded-[6px] border border-transparent bg-transparent py-1 pr-2 pl-1.5 text-sm text-ink hover:border-line-field focus-visible:border-primary"
+                    className="-ml-1.5 min-w-0 flex-1 cursor-pointer appearance-none rounded-[6px] border border-transparent bg-transparent py-1 pr-2 pl-1.5 text-sm text-ink hover:border-line-field hover:bg-card focus:bg-card focus-visible:border-primary"
                   >
                     {STATUSES.map((status) => (
-                      <option key={status.value} value={status.value}>
+                      <option key={status.value} value={status.value} className="bg-card text-ink">
                         {status.label}
                       </option>
                     ))}
