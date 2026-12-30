@@ -19,6 +19,8 @@ import { LevelsPicker, type LevelChoice } from "./levels-field";
 import { deleteProfileAction, newProfile, renameProfileAction } from "./profiles-actions";
 
 export type ProfileChoice = { id: string; name: string };
+/** The pages that show one profile at a time, and switch between them. */
+type ProfilePath = "/profile" | "/resume" | "/public-page";
 
 const START_OPTIONS = [
   { value: "empty", label: "Empty" },
@@ -32,10 +34,10 @@ const OTHER_LANGUAGE = "__other";
 
 /**
  * The open profile, and switching, making, renaming and deleting profiles
- * (E24-2), at the top of Profile and Base resume. Picking one opens it on
- * this page; both pages then open it until another is picked.
+ * (E24-2), at the top of Profile, Base resume and Public page. Picking one
+ * opens it on this page; all of them then open it until another is picked.
  */
-export function ProfileSwitcher({ profiles, current, path }: { profiles: ProfileChoice[]; current: ProfileChoice; path: "/profile" | "/resume" }) {
+export function ProfileSwitcher({ profiles, current, path }: { profiles: ProfileChoice[]; current: ProfileChoice; path: ProfilePath }) {
   const router = useRouter();
   const [dialog, setDialog] = useState<"new" | "rename" | "delete" | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -79,7 +81,7 @@ export function ProfileSwitcher({ profiles, current, path }: { profiles: Profile
         open={dialog === "delete"}
         onOpenChange={(open) => !open && setDialog(null)}
         title={`Delete “${current.name}”?`}
-        description="Its sections, its Base resume and its settings go with it. The shared basics, languages and facts about me stay, and applications keep their own documents."
+        description="Its sections, its Base resume, its public page and its settings go with it. The shared basics, languages and facts about me stay, and applications keep their own documents."
         confirmLabel="Delete profile"
         onConfirm={() => void remove()}
         returnFocusTo={trigger}
@@ -131,7 +133,7 @@ export function NewProfileDialog({
 }: {
   profiles: ProfileChoice[];
   current: ProfileChoice;
-  path?: "/profile" | "/resume";
+  path?: ProfilePath;
   onClose: () => void;
 }) {
   const router = useRouter();

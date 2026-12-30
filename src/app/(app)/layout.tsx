@@ -15,6 +15,7 @@ import { readCatalogIfDue } from "@/lib/portals/catalog";
 import { loadInstalledPortals } from "@/lib/portals/installed";
 import { loadProfileName } from "@/lib/profile-data";
 import { loadSidebarProfiles } from "@/lib/profiles";
+import { livePages } from "@/lib/public-page/data";
 import { prisma } from "@/lib/prisma";
 import { loadSettings } from "@/lib/settings-data";
 import { opensSetupGuide, setupInProgress } from "@/lib/setup-guide";
@@ -67,7 +68,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   const userName = name.trim() || "New user";
   const announcement = currentAnnouncement(settings);
   // Replies waiting for an answer or a link, on the Inbox item; the job agent's finds and drafts on its own (E16-6).
-  const [waiting, agent, installed, byStatus, profiles] = await Promise.all([
+  const [waiting, agent, installed, byStatus, profiles, pages] = await Promise.all([
     inboxCount().catch(() => 0),
     countAgentQueue().catch(() => 0),
     loadInstalledPortals(),
@@ -75,6 +76,8 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     prisma.application.groupBy({ by: ["status"], where: { archivedAt: null, awaitingReview: false }, _count: { _all: true } }),
     // Each profile with its strength (E27-5).
     loadSidebarProfiles(),
+    // And which of them have a public page that's live (1.17).
+    livePages(),
   ]);
   const statusCounts = new Map(byStatus.map((group) => [group.status, group._count._all]));
 
@@ -99,7 +102,12 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           statuses: sidebarStatuses(statusCounts),
           open: parseOpen(jar.get(STATUSES_COOKIE)?.value),
         }}
-        profiles={{ profiles, openId: settings.openProfileId ?? "", expanded: parseOpen(jar.get(PROFILES_COOKIE)?.value) }}
+        profiles={{
+          profiles: profiles.map((profile) => ({ ...profile, page: pages.get(profile.id) })),
+          openId: settings.openProfileId ?? "",
+          expanded: parseOpen(jar.get(PROFILES_COOKIE)?.value),
+          publicPages: !isDesktopApp(),
+        }}
         colorScheme={parseColorScheme(jar.get(COLOR_SCHEME_COOKIE)?.value)}
       />
       {/* The screen sits in a white panel inset from the shell. Each screen

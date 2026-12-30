@@ -9,11 +9,17 @@ import { seedDemo } from "../../prisma/seed/demo";
 
 import { buildExport, EXPORT_SCHEMA_VERSION, exportSchema } from "./data-export";
 import { currentSummary, importExport, parseExport } from "./data-import";
+import { addPageLink, loadPublicPage, openPage, publishPage, savePageDraft, setPageAccess } from "./public-page/data";
 
 vi.mock("@/lib/env", () => ({ env: { DOSSIER_SECRET: "s".repeat(32) } }));
 
-const client = createTestClient();
-const prisma = () => client;
+const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
+vi.mock("@/lib/prisma", async () => {
+  const { createTestClient } = await import("@/test/db");
+  db.client = createTestClient();
+  return { prisma: db.client };
+});
+const prisma = () => db.client!;
 const secret = "s".repeat(32);
 const now = new Date(2026, 8, 28, 12);
 /** An export as it travels: through JSON and back through the schema. */
@@ -101,7 +107,7 @@ describe("importExport (E10-6)", () => {
     await prisma().agentSearch.create({ data: { id: "go-search", name: "Go", query: { keywords: "Go", place: "", country: "nl", radiusKm: 50, remoteOnly: false, postedWithin: "any" }, profileId: "backend" } });
     await prisma().startup.create({ data: { id: "go-startup", source: "HN", externalId: "go", company: "Gopher", roles: [], emails: [], links: [], reasons: [], profileId: "backend" } });
     const file = await asFile();
-    expect(file.schemaVersion).toBe(17);
+    expect(file.schemaVersion).toBe(18);
     expect(file.profiles?.map((profile) => profile.name)).toEqual(["Senior Product Designer", "Backend"]);
     await prisma().profile.deleteMany({ where: { id: "backend" } });
 
@@ -255,6 +261,50 @@ describe("importExport (E10-6)", () => {
     const saved = await prisma().setting.findUniqueOrThrow({ where: { key: "apiKeyEnc" } });
     expect(saved.value).not.toContain("sk-from-file");
     expect(decryptApiKey(saved.value, secret)).toBe("sk-from-file");
+  });
+
+  it("brings public pages back with their choices, address and links, but offline, and reads a file from before them (1.17)", async () => {
+    await publishPage(TEST_PROFILE_ID, now);
+    await setPageAccess(TEST_PROFILE_ID, "PRIVATE");
+    const { slug, token } = await addPageLink(TEST_PROFILE_ID, "Northwind", new Date(2027, 2, 29));
+    const { draft } = await loadPublicPage(TEST_PROFILE_ID);
+    await savePageDraft(TEST_PROFILE_ID, { ...draft, contacts: ["email"], css: ".page-name { color: teal; }" });
+    const raw = JSON.stringify(await buildExport(prisma(), { now }));
+    // The file has the choices, and not the copy that's out.
+    expect(raw).not.toContain('"published"');
+    const file = await asFile();
+
+    await importExport(prisma(), file);
+    expect(await openPage(slug, token)).toBeNull();
+    const back = await loadPublicPage(TEST_PROFILE_ID);
+    expect(back).toMatchObject({ slug, access: "PRIVATE", status: "off", draft: { contacts: ["email"], css: ".page-name { color: teal; }" }, links: [{ name: "Northwind", token, expiresAt: new Date(2027, 2, 29) }] });
+    // Publishing again puts it back where it was, and the links that were sent work again.
+    await publishPage(TEST_PROFILE_ID, now);
+    expect((await openPage(slug, token, now))?.copy.profile.basics.email).toBe("jane.doe@example.com");
+
+    // One for a profile that isn't in the file is left out.
+    await importExport(prisma(), { ...file, publicPages: file.publicPages.map((page) => ({ ...page, profileId: "gone" })) });
+    expect(await prisma().publicPage.count()).toBe(0);
+    const before = JSON.parse(raw);
+    delete before.publicPages;
+    const older = parseExport(JSON.stringify(before));
+    if (!older.ok) throw new Error(older.error);
+    await importExport(prisma(), older.data);
+    expect(await prisma().publicPage.count()).toBe(0);
+  });
+
+  it("carries the chat's answers for a form, and reads a file from before them (public issue 153)", async () => {
+    const { id } = await prisma().chatMessage.findFirstOrThrow({ where: { role: "AI" } });
+    const answers = [{ question: "Why us?", answer: "I like payments." }];
+    await prisma().chatMessage.update({ where: { id }, data: { answers } });
+    const file = await asFile();
+    await prisma().chatMessage.update({ where: { id }, data: { answers: [] } });
+    await importExport(prisma(), file);
+    expect((await prisma().chatMessage.findUniqueOrThrow({ where: { id } })).answers).toEqual(answers);
+
+    for (const application of file.applications) for (const message of application.messages) delete message.answers;
+    await importExport(prisma(), { ...file, schemaVersion: 17 });
+    expect((await prisma().chatMessage.findUniqueOrThrow({ where: { id } })).answers).toBeNull();
   });
 
   it("carries the employers to leave out, like any other setting (#236)", async () => {

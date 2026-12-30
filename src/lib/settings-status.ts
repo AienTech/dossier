@@ -24,7 +24,7 @@ export type SectionStatus = {
 };
 
 /** A portal as Settings knows it: switched on, and whether what it needs is saved. */
-type PortalStatusInput = { id: string; name: string; on: boolean; setupProblem: string | null };
+type PortalStatusInput = { id: string; name: string; on: boolean; setupProblem: string | null; /** Its last connection test that worked (public issue 199). */ testedAt?: Date | null };
 /** One search, newest first: when it ran and what each portal answered. */
 export type SearchRunInput = { at: Date; portals: readonly SearchPortal[] };
 
@@ -95,11 +95,12 @@ function aiStatus({ ai }: StatusInputs, now: Date): SectionStatus {
 
 /**
  * A portal's trouble (E34-1, ST2): out of searches in its last search, or
- * failed in its last two, since the first of those failures.
+ * failed in its last two, since the first of those failures. A connection
+ * test that worked since (`testedAt`) settles what came before it.
  */
-export function portalTrouble(id: string, runs: readonly SearchRunInput[]): { kind: "quota" | "failing"; since: Date; message: string | null } | null {
+export function portalTrouble(id: string, runs: readonly SearchRunInput[], testedAt: Date | null = null): { kind: "quota" | "failing"; since: Date; message: string | null } | null {
   // Its own answers, newest first; a skip for a country it doesn't cover says nothing about it.
-  const answers = runs.flatMap((run) => run.portals.filter((portal) => portal.id === id && (portal.status !== "skipped" || portal.problem === "quota")).map((portal) => ({ at: run.at, portal })));
+  const answers = runs.filter((run) => !testedAt || run.at > testedAt).flatMap((run) => run.portals.filter((portal) => portal.id === id && (portal.status !== "skipped" || portal.problem === "quota")).map((portal) => ({ at: run.at, portal })));
   const [last, before] = answers;
   if (!last) return null;
   if (last.portal.status === "skipped") return { kind: "quota", since: last.at, message: last.portal.message };
@@ -117,7 +118,7 @@ function jobsStatus({ jobs }: StatusInputs, now: Date): SectionStatus {
   if (switchedOn.length === 0) return off("No portal switched on", "Choose where Dossier looks for postings");
   const problems = switchedOn.flatMap((portal) => {
     if (portal.setupProblem) return [{ portal, text: portal.setupProblem, summary: `${portal.name} needs its key`, note: `${portal.name} needs its key` }];
-    const trouble = portalTrouble(portal.id, jobs.runs);
+    const trouble = portalTrouble(portal.id, jobs.runs, portal.testedAt);
     if (!trouble) return [];
     return trouble.kind === "quota"
       ? [{ portal, text: trouble.message ?? `${portal.name} is out of searches`, summary: `${portal.name} is out of searches`, note: `${portal.name} is out of searches` }]

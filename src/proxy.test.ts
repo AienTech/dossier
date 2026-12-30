@@ -19,10 +19,10 @@ const fingerprint = passwordFingerprint("correct horse", deriveKey("password-fin
 
 const matches = (url: string) => unstable_doesMiddlewareMatch({ config, nextConfig: {}, url });
 
-function request(path: string, init: { cookie?: string; headers?: Record<string, string> } = {}) {
+function request(path: string, init: { cookie?: string; headers?: Record<string, string>; method?: string } = {}) {
   const headers = new Headers(init.headers);
   if (init.cookie) headers.set("cookie", `${SESSION_COOKIE}=${init.cookie}`);
-  return new NextRequest(`http://localhost:3000${path}`, { headers });
+  return new NextRequest(`http://localhost:3000${path}`, { headers, method: init.method });
 }
 
 describe("proxy matcher", () => {
@@ -107,6 +107,29 @@ describe("proxy", () => {
     // The consent page is an ordinary page: sign in first.
     expect(getRedirectUrl(await proxy(request("/oauth/authorize?client_id=x")))).toBe("http://localhost:3000/login?next=%2Foauth%2Fauthorize%3Fclient_id%3Dx");
     expect((await proxy(request("/api/mcpx"))).status).toBe(401);
+  });
+
+  it("opens public pages and their photos to anyone, to read, with a policy of their own (1.17)", async () => {
+    for (const path of ["/p/jane-doe", "/p/jane-doe/token", "/p/jane-doe/photo?v=1"]) {
+      const response = await proxy(request(path));
+      expect(response.headers.get("x-middleware-next"), path).toBe("1");
+      expect(response.headers.get("content-security-policy"), path).toContain("default-src 'none'");
+      expect(response.headers.get("content-security-policy"), path).toContain("frame-ancestors 'none'");
+      expect((await proxy(request(path, { method: "HEAD" }))).headers.get("x-middleware-next"), path).toBe("1");
+      expect(getRedirectUrl(await proxy(request(path, { method: "POST" }))), path).toContain("/login");
+    }
+    // Nothing that only starts the same.
+    for (const path of ["/p", "/p/", "/profile", "/print/base", "/public-page", "/page-preview/first"]) {
+      expect(getRedirectUrl(await proxy(request(path))), path).toContain("/login");
+    }
+  });
+
+  it("lets Dossier's own screen frame a public page's preview, and nothing else (1.17)", async () => {
+    const token = await encodeSession({ persistent: false }, { key, fingerprint });
+    const preview = await proxy(request("/page-preview/first", { cookie: token }));
+    expect(preview.headers.get("content-security-policy")).toContain("frame-ancestors 'self'");
+    expect(preview.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect((await proxy(request("/public-page", { cookie: token }))).headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
   });
 
   it("answers API requests with 401 JSON instead of a redirect", async () => {

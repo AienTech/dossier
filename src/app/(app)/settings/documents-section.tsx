@@ -179,7 +179,8 @@ export function DocumentsSection({
         <div className="flex flex-col gap-2.5 sm:col-span-2">
           <Input
             ref={pattern}
-            label="PDF file name"
+            label="Document file name"
+            hint="The format you download, PDF or Word, adds the extension."
             inputClassName="font-mono text-[13.5px]"
             spellCheck={false}
             value={settings.fileNamePattern}

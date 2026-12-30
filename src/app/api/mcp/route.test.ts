@@ -24,7 +24,7 @@ vi.mock("@/lib/profile-data", async () => {
   const { demoProfile } = await import("@/lib/demo-profile");
   return { loadProfile: async () => demoProfile() };
 });
-const searches = vi.hoisted(() => ({ ran: [] as unknown[], portals: [] as { id: string; status: string; found: number; next: null; message: null; employers?: number }[] }));
+const searches = vi.hoisted(() => ({ ran: [] as unknown[], portals: [] as { id: string; status: string; found: number; next: null; message: null; employers?: number; sites?: number }[] }));
 vi.mock("@/lib/posting-searches", () => ({
   runSearch: async (query: unknown) => (searches.ran.push(query), { ok: true, id: "s1" }),
   loadSearch: async () => ({ id: "s1", postings: [], next: null, portals: searches.portals }),
@@ -156,12 +156,13 @@ describe("the Claude connector at /api/mcp (#221)", () => {
   it("says how many postings the user's employer list left out of a search, and nothing when it left none (#236)", async () => {
     searches.portals = [
       { id: "JSEARCH", status: "done", found: 4, next: null, message: null, employers: 2 },
-      { id: "ADZUNA", status: "done", found: 1, next: null, message: null, employers: 1 },
+      { id: "ADZUNA", status: "done", found: 1, next: null, message: null, employers: 1, sites: 2 },
       { id: "FREEHIRE", status: "done", found: 3, next: null, message: null },
     ];
-    expect(JSON.parse((await tool("search_jobs", { keywords: "data analyst" })).text)).toMatchObject({ left_out_by_employer_list: 3 });
+    expect(JSON.parse((await tool("search_jobs", { keywords: "data analyst" })).text)).toMatchObject({ left_out_by_employer_list: 3, left_out_by_job_site_list: 2 });
     searches.portals = [{ id: "JSEARCH", status: "done", found: 4, next: null, message: null }];
     expect(JSON.parse((await tool("search_jobs", { keywords: "data analyst" })).text)).not.toHaveProperty("left_out_by_employer_list");
+    expect(JSON.parse((await tool("search_jobs", { keywords: "data analyst" })).text)).not.toHaveProperty("left_out_by_job_site_list");
     searches.portals = [];
   });
 

@@ -181,6 +181,8 @@ export type SearchPage = {
   note?: string;
   /** How many postings the employer list left out of this page (#236); missing for none. */
   employers?: number;
+  /** And how many the job site list did (public issue 187). */
+  sites?: number;
 };
 
 /**
@@ -372,6 +374,8 @@ export const searchPortalSchema = z.object({
   problem: z.string().optional().catch(undefined),
   /** How many of what it found were left out by the employer list (#236); missing for none, and before it. */
   employers: z.number().int().min(0).optional().catch(undefined),
+  /** And by the job site list (public issue 187). */
+  sites: z.number().int().min(0).optional().catch(undefined),
 });
 export type SearchPortal = z.output<typeof searchPortalSchema>;
 

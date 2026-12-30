@@ -4,7 +4,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { daysBetween, formatDay, formatTime } from "@/lib/dates";
 import { enabledPortals, loadJobSearchConfig } from "@/lib/job-search/config";
 import { countryName } from "@/lib/job-search/countries";
-import { excludedEmployer } from "@/lib/job-search/employers";
+import { leaveOut, someLeftOut, sumLeftOut } from "@/lib/job-search/left-out";
 import { askSource } from "@/lib/job-search/find";
 import {
   EMPTY_QUERY,
@@ -105,8 +105,8 @@ export async function runPortals(
       const fresh = answer.postings.filter((posting) => !kept.has(postingKey(posting)));
       await keepFound(searchId, id, fresh);
       added += fresh.length;
-      const employers = (more ? (before.employers ?? 0) : 0) + (answer.employers ?? 0);
-      await change(id, { status: "done", found: (more ? before.found : 0) + fresh.length, next: answer.next, message: answer.note ?? null, ...(employers > 0 ? { employers } : {}) });
+      const left = someLeftOut(sumLeftOut(more ? [before, answer] : [answer]));
+      await change(id, { status: "done", found: (more ? before.found : 0) + fresh.length, next: answer.next, message: answer.note ?? null, ...left });
     }
   };
   await Promise.all(Array.from({ length: Math.min(AT_ONCE, queue.length) }, work));
@@ -157,16 +157,15 @@ export async function loadSearch(id?: string, { timeZone, now = new Date() }: { 
   const source = portal?.id ?? search.source ?? "";
   const jobId = (await findUnfinishedJobs(`search:${search.id}`))[0]?.id ?? null;
   const portals = portalsOf(search.portals);
-  // Employers on the list in Settings (#236), as it is now, as Positions hides them: one stored before its name was added
-  // is left out too. What the user saved or applied for stays.
-  const { excludedEmployers } = await loadSettings();
+  // Employers and job sites on the lists in Settings (#236, public issue 187), as they are now, as Positions hides them:
+  // one stored before its name was added is left out too. What the user saved or applied for stays.
   const shown = await withStates(await postingsOfSearch(search.id));
   return {
     id: search.id,
     source,
     query: queryOf(search.query),
     ranAt: ranAtLabel(search.createdAt, timeZone, now),
-    postings: shown.filter((posting) => posting.state.saved || posting.state.applicationId !== null || !excludedEmployer(posting.company, excludedEmployers)),
+    postings: leaveOut(shown, await loadSettings(), ({ state }) => state.saved || state.applicationId !== null).postings,
     // A source that's no longer listed (#269) keeps what it found, without Show more.
     next: portal && isJobSource(source) ? portal.next : null,
     portals: jobId ? portals : portals.map(stopped),

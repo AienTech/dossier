@@ -6,10 +6,11 @@ import { demoProfile } from "@/lib/demo-profile";
 import { GUIDANCE, WRITING_TASKS, type Guidance, type WritingTask } from "../guidance";
 import { MockProvider } from "../providers/mock";
 
+import { ANSWER_FORM_FORMAT } from "./answer-form";
 import { ANSWER_QUESTION_FORMAT, isAnswer } from "./answer-question";
 import { DAILY_NOTE_FORMAT, writeDailyNote } from "./daily-note";
 import { DRAFT_REPLY_FORMAT } from "./draft-reply";
-import { answerQuestion, draftReply, prepareInterview, refineChat, regenerateUnit, tailorResume, writeCoverLetter, writeEmail, writeMessage, type TaskOptions } from "./index";
+import { answerForm, answerQuestion, draftReply, prepareInterview, refineChat, regenerateUnit, tailorResume, writeCoverLetter, writeEmail, writeMessage, type TaskOptions } from "./index";
 import { PREPARE_INTERVIEW_FORMAT } from "./prepare-interview";
 import { UNTRUSTED_POSTING } from "./prompt-parts";
 import { REFINE_CHAT_FORMAT } from "./refine-chat";
@@ -37,6 +38,7 @@ const RUN: Record<WritingTask, (options: TaskOptions) => Promise<string>> = {
   "regenerate-unit": (options) => sentBy({ text: "T" }, (ai) => regenerateUnit(ai, { ...common, kind: "COVER_LETTER", unit: paragraph, document: [paragraph], tone: "WARM" }, options)),
   "refine-chat": (options) => sentBy({ reply: "Done.", edits: [], tone: null, declined: false }, (ai) => refineChat(ai, { ...common, request: "Shorter", history: [], target: null, resume: [], letter: [paragraph], tone: "WARM" }, options)),
   "answer-question": (options) => sentBy("An answer.", (ai) => answerQuestion(ai, { ...common, question: "What matters most?", history: [] }, options)),
+  "answer-form": (options) => sentBy({ answers: [], reply: "R" }, (ai) => answerForm(ai, { ...common, questions: "Why us?", history: [] }, options)),
   "write-message": (options) => sentBy({ subject: "S", body: "B" }, (ai) => writeMessage(ai, { kind: "follow-up", name: "Jane", profile, extracted, sent: null, offer: null, facts: [] }, options)),
   "draft-reply": (options) =>
     sentBy({ greeting: "Hi,", paragraphs: ["P"], signOff: "Best,", gaps: [] }, (ai) =>
@@ -60,6 +62,7 @@ const FORMATS: Record<WritingTask, string> = {
   "regenerate-unit": REGENERATE_UNIT_FORMAT.split("\n")[0].replace("resume, cover letter or application email", "cover letter"),
   "refine-chat": REFINE_CHAT_FORMAT,
   "answer-question": ANSWER_QUESTION_FORMAT,
+  "answer-form": ANSWER_FORM_FORMAT,
   "write-message": WRITE_MESSAGE_FORMAT,
   "draft-reply": DRAFT_REPLY_FORMAT,
   "prepare-interview": PREPARE_INTERVIEW_FORMAT,
@@ -69,7 +72,7 @@ const FORMATS: Record<WritingTask, string> = {
 const options: TaskOptions = { creativity: "BALANCED", strict: true, language: null };
 const using = (guidance: Guidance): TaskOptions => ({ ...options, guidance });
 
-describe("the ten writing prompts, in two parts (E39-1)", () => {
+describe("the eleven writing prompts, in two parts (E39-1)", () => {
   it.each(WRITING_TASKS)("%s: its format, then how to write it", async (task) => {
     const system = await RUN[task](options);
     expect(system).toContain(FORMATS[task]);
@@ -96,6 +99,7 @@ describe("the ten writing prompts, in two parts (E39-1)", () => {
       "regenerate-unit": ["Keep the part's purpose and about its length", "phrase it differently from the current version", "don't repeat what other parts already say", "it says what the resume can't", "Tone: Warm."],
       "refine-chat": ["Change only what the request asks for.", "one or two friendly sentences", "Never edit a certification, a publication or a custom section", "set declined to true"],
       "answer-question": ["Be brief: a few sentences, or a short list", 'one "- " line per point', "nothing else"],
+      "answer-form": ["60 to 200 words", "in the first person", "[your notice period]", "Never guess it"],
       "write-message": ["Under 150 words", "No pressure, no apology for writing", "A follow-up on an application that has had no answer.", "never invent experience, numbers, names or other offers"],
       "draft-reply": ["One to three short paragraphs that answer every question the email asks, briefly and warmly", 'write "[…]" in its place', "offer exactly those"],
       "prepare-interview": ["4 to 6 things to do", "2 to 5 words", "an honest answer for a gap", "Never suggest claiming experience"],
@@ -183,6 +187,7 @@ describe("what wrote it (E39-4)", () => {
         "answer-question": "An answer.",
         "write-message": { subject: "S", body: "B" },
         "draft-reply": { greeting: "Hi,", paragraphs: ["P"], signOff: "Best,", gaps: [] },
+        "answer-form": { answers: [], reply: "R" },
         "prepare-interview": { items: [{ text: "Prepare a story", why: "From the posting" }] },
         "daily-note": "Keep going.",
       };
@@ -195,6 +200,7 @@ describe("what wrote it (E39-4)", () => {
         "regenerate-unit": () => regenerateUnit(ai, { ...common, kind: "COVER_LETTER", unit: paragraph, document: [paragraph], tone: "WARM" }, with_),
         "refine-chat": () => refineChat(ai, { ...common, request: "Shorter", history: [], target: null, resume: [], letter: [paragraph], tone: "WARM" }, with_),
         "answer-question": () => answerQuestion(ai, { ...common, question: "What matters most?", history: [] }, with_),
+        "answer-form": () => answerForm(ai, { ...common, questions: "Why us?", history: [] }, with_),
         "write-message": () => writeMessage(ai, { kind: "follow-up", name: "Jane", profile, extracted, sent: null, offer: null, facts: [] }, with_),
         "draft-reply": () =>
           draftReply(ai, { profile, extracted, tone: "WARM", email: { from: "anna@ledgerly.example", subject: "Interview", body: "When can you talk?", sentAt: new Date("2026-10-01T09:00:00Z") }, timeZone: "Europe/Amsterdam", thread: [], slots: [], note: "", facts: [], posting }, with_),

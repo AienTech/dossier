@@ -14,6 +14,7 @@ import { Button, buttonClassName } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import type { Country } from "@/lib/job-search/countries";
 import { currencyOfCountry } from "@/lib/job-search/currencies";
+import { sumLeftOut, type LeftOut } from "@/lib/job-search/left-out";
 import { ESTIMATE_STEPS } from "@/lib/fit-estimate";
 import {
   describeSearch,
@@ -59,7 +60,7 @@ export type JobsScreenProps = {
   /** The library's filters (E22-5). */
   filters: LibraryFilters;
   /** The library through them: the first page, how many in all, and whether there are more. */
-  library: { postings: ShownPosting[]; total: number; more: boolean; /** How many the employer list hides (#236). */ employers?: number };
+  library: { postings: ShownPosting[]; total: number; more: boolean; /** How many the lists in Settings hide (#236, public issue 187). */ hidden?: LeftOut };
   /** Every kept search, for "Found by". */
   searches: PastSearchDay[];
   /** The search "Found by" names, with what to ask for next; null for none. */
@@ -223,8 +224,8 @@ export function JobsScreen({
           total={library.total}
           more={library.more}
           filters={filters}
-          // Hidden in Positions by the employer list, and kept out of the search shown when it ran (#236).
-          leftOutByEmployers={(library.employers ?? 0) + (foundSearch?.portals.reduce((sum, portal) => sum + (portal.employers ?? 0), 0) ?? 0)}
+          // Hidden in Positions by the lists in Settings, and kept out of the search shown when it ran (#236).
+          leftOut={sumLeftOut([library.hidden ?? {}, ...(foundSearch?.portals ?? [])])}
           empty={empty}
           today={today}
           scoreInClaude={scoreInClaude}
