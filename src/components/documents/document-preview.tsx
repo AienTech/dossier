@@ -14,7 +14,7 @@ const SHEET_GAP = 32;
 export type PreviewZoomMode = "default" | "fit-width" | "fit-height" | number;
 
 /** Discrete zoom percentages used by the − / + stepper buttons. */
-export const ZOOM_STEPS = [50, 67, 75, 90, 100, 110, 125, 150, 175, 200] as const;
+const ZOOM_STEPS = [50, 67, 75, 90, 100, 110, 125, 150, 175, 200] as const;
 
 const DEFAULT_ZOOM_STORAGE_KEY = "dossier.previewZoom";
 const MIN_UNIT_PX = 0.35;
