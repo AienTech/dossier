@@ -56,6 +56,7 @@ export function Board({
   openClosed = false,
   calendar = false,
   highlight = null,
+  selectedStatuses,
 }: {
   rows: ApplicationRow[];
   statuses: ApplicationStatus[];
@@ -70,6 +71,8 @@ export function Board({
   calendar?: boolean;
   /** The status the board was opened on, whose lane is picked out (E29-6). */
   highlight?: StatusParam | null;
+  /** Multi-status subset: keep these lanes open first and fold the rest on the right. */
+  selectedStatuses?: readonly ApplicationStatus[];
 }) {
   // Picked out until Esc, or until another status is opened.
   const [picked, setPicked] = useState(highlight);
@@ -92,9 +95,16 @@ export function Board({
     if (to === "INTERVIEW" && row.status !== "INTERVIEW") setAsking(row.id);
   };
   const [dragging, setDragging] = useState<ApplicationRow | null>(null);
-  // The closed lanes opened by a click; they fold again on the next visit (LB2).
+  // The closed lanes (or unselected multi-status lanes) opened by a click; they fold again on the next visit (LB2).
   const [opened, setOpened] = useState<ApplicationStatus[]>([]);
-  const folded = (status: ApplicationStatus) => !openClosed && FOLDED.includes(status) && !opened.includes(status);
+  const filteringMany = Boolean(selectedStatuses && selectedStatuses.length > 0);
+  const laneStatuses = filteringMany
+    ? [...statuses.filter((status) => selectedStatuses!.includes(status)), ...statuses.filter((status) => !selectedStatuses!.includes(status))]
+    : statuses;
+  const folded = (status: ApplicationStatus) =>
+    filteringMany
+      ? !selectedStatuses!.includes(status) && !opened.includes(status)
+      : !openClosed && FOLDED.includes(status) && status !== highlight && !opened.includes(status);
   // A drag ends with a click on some browsers; it mustn't open the card.
   const draggedAt = useRef(0);
   const sensors = useSensors(
@@ -159,7 +169,7 @@ export function Board({
           instead of widening the page. */}
       <div className="relative min-h-0 flex-1 overflow-x-auto overflow-y-hidden px-10 pt-1.5 pb-5">
         <div className="flex h-full min-w-full items-stretch gap-3">
-          {statuses.map((status) => {
+          {laneStatuses.map((status) => {
             const cards = orderedColumn(rows, status);
             if (folded(status)) return <FoldedColumn key={status} status={status} count={cards.length} onOpen={() => setOpened([...opened, status])} />;
             return (

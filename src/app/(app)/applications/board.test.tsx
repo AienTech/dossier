@@ -228,4 +228,21 @@ describe("the board (E9-2)", () => {
     expect(column("Sent")).not.toHaveAttribute("aria-current");
     expect(within(column("Sent")).queryByText(/Opened from the sidebar/)).not.toBeInTheDocument();
   });
+
+  it("shows selected multi-status lanes open first and folds unselected lanes on the right", async () => {
+    const user = userEvent.setup();
+    open({ params: { ...params, status: null, statuses: ["DRAFT", "SENT", "SCREENING", "INTERVIEW"] } });
+    expect(screen.getAllByRole("region").map((region) => region.getAttribute("aria-labelledby") ?? region.getAttribute("aria-label"))).toEqual([
+      "board-DRAFT",
+      "board-SENT",
+      "board-SCREENING",
+      "board-INTERVIEW",
+      "Offer, folded",
+      "Accepted, folded",
+      "Rejected, folded",
+      "Declined, folded",
+    ]);
+    await user.click(screen.getByRole("button", { name: "Open 1 Offer" }));
+    expect(column("Offer")).toBeInTheDocument();
+  });
 });
