@@ -367,7 +367,6 @@ export function DocumentPreview({
             </button>
             <button
               type="button"
-              aria-label="Reset zoom to 100%"
               title="Reset zoom to 100%"
               aria-pressed={zoomMode === "default" || zoomMode === 100}
               onClick={() => chooseZoom("default")}
@@ -379,6 +378,7 @@ export function DocumentPreview({
               )}
             >
               {effectivePercent}%
+              <span className="sr-only">, reset zoom to 100%</span>
             </button>
             <button
               type="button"

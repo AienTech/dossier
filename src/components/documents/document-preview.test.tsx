@@ -145,7 +145,7 @@ describe("DocumentPreview", () => {
       </DocumentPreview>,
     );
     expect(screen.getByRole("button", { name: "Fit width" })).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByRole("button", { name: "Reset zoom to 100%" })).toHaveTextContent("100%");
+    expect(screen.getByRole("button", { name: /reset zoom to 100%/i })).toHaveTextContent(/^100%/);
   });
 
   it("supports defaultZoom='fit-width', switches to Fit height, steps zoom, resets, and persists in localStorage", async () => {
@@ -187,16 +187,16 @@ describe("DocumentPreview", () => {
     const fitWidthU = parseFloat(stage.style.getPropertyValue("--u"));
     expect(fitWidthU).toBeCloseTo((1026 - 64 - 2) / 640, 2);
 
-    await user.click(screen.getByRole("button", { name: "Reset zoom to 100%" }));
+    await user.click(screen.getByRole("button", { name: /reset zoom to 100%/i }));
     expect(window.localStorage.getItem("dossier.previewZoom")).toBe("default");
-    expect(screen.getByRole("button", { name: "Reset zoom to 100%" })).toHaveTextContent("100%");
+    expect(screen.getByRole("button", { name: /reset zoom to 100%/i })).toHaveTextContent(/^100%/);
 
     await user.click(screen.getByRole("button", { name: "Zoom in" }));
-    expect(screen.getByRole("button", { name: "Reset zoom to 100%" })).toHaveTextContent("110%");
+    expect(screen.getByRole("button", { name: /reset zoom to 100%/i })).toHaveTextContent(/^110%/);
     expect(window.localStorage.getItem("dossier.previewZoom")).toBe("110");
 
     await user.click(screen.getByRole("button", { name: "Zoom out" }));
-    expect(screen.getByRole("button", { name: "Reset zoom to 100%" })).toHaveTextContent("100%");
+    expect(screen.getByRole("button", { name: /reset zoom to 100%/i })).toHaveTextContent(/^100%/);
     expect(window.localStorage.getItem("dossier.previewZoom")).toBe("100");
 
     // Remounting restores the persisted zoom preference.
@@ -206,6 +206,6 @@ describe("DocumentPreview", () => {
         <article aria-label="Resume 2" ref={laidOut(905.14)} />
       </DocumentPreview>,
     );
-    expect(screen.getAllByRole("button", { name: "Reset zoom to 100%" })[1]).toHaveTextContent("150%");
+    expect(screen.getAllByRole("button", { name: /reset zoom to 100%/i })[1]).toHaveTextContent(/^150%/);
   });
 });
