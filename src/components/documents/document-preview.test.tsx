@@ -137,13 +137,24 @@ describe("DocumentPreview", () => {
     expect(ends[0].style.top).toMatch(/855/);
   });
 
-  it("defaults to Fit width, switches to Fit height, steps zoom, resets, and persists in localStorage", async () => {
+  it("defaults to 100% when defaultZoom is omitted", () => {
+    window.localStorage.clear();
+    render(
+      <DocumentPreview zoomControls label="Editorial" meta={(pages) => `A4 · ${pages} page`}>
+        <article aria-label="Resume" ref={laidOut(905.14)} />
+      </DocumentPreview>,
+    );
+    expect(screen.getByRole("button", { name: "Fit width" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "Reset zoom to 100%" })).toHaveTextContent("100%");
+  });
+
+  it("supports defaultZoom='fit-width', switches to Fit height, steps zoom, resets, and persists in localStorage", async () => {
     window.localStorage.clear();
     const user = userEvent.setup();
     vi.spyOn(CSS, "supports").mockReturnValue(true);
 
     const { container } = render(
-      <DocumentPreview zoomControls label="Editorial" meta={(pages) => `A4 · ${pages} page`}>
+      <DocumentPreview zoomControls defaultZoom="fit-width" label="Editorial" meta={(pages) => `A4 · ${pages} page`}>
         <article aria-label="Resume" ref={laidOut(905.14)} />
       </DocumentPreview>,
     );

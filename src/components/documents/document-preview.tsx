@@ -136,6 +136,7 @@ export function DocumentPreview({
   className,
   maxWidth = PAGE_WIDTH,
   zoomControls = false,
+  defaultZoom = "default",
   storageKey = DEFAULT_ZOOM_STORAGE_KEY,
   children,
 }: {
@@ -148,8 +149,10 @@ export function DocumentPreview({
   className?: string;
   /** How wide the page may grow, in pixels: its real size unless said, e.g. 820 on an application (E30-9). */
   maxWidth?: number;
-  /** Show pinned Fit width / Fit height / zoom toolbar, defaulting to Fit width and persisting per browser. */
+  /** Show pinned Fit width / Fit height / zoom toolbar, persisting per browser. */
   zoomControls?: boolean;
+  /** Initial zoom mode when `zoomControls` is enabled and no preference is stored yet. */
+  defaultZoom?: PreviewZoomMode;
   /** localStorage key for the remembered zoom choice when `zoomControls` is enabled. */
   storageKey?: string;
   /** A document component, e.g. ResumeDocument. */
@@ -170,7 +173,7 @@ export function DocumentPreview({
     () => (zoomControls ? readStoredZoomRaw(storageKey) : null),
     () => null,
   );
-  const zoomMode: PreviewZoomMode = zoomControls ? (parseStoredZoom(storedZoomRaw) ?? "fit-width") : "default";
+  const zoomMode: PreviewZoomMode = zoomControls ? (parseStoredZoom(storedZoomRaw) ?? defaultZoom) : "default";
   const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
 
   const chooseZoom = (next: PreviewZoomMode) => {
