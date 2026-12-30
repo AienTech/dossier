@@ -88,6 +88,9 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           excludedEmployers={settings.excludedEmployers}
           excludedSites={settings.excludedSites}
           knownSites={await sitesInLibrary()}
+          excludedTitleTerms={settings.excludedTitleTerms}
+          matchProfileLanguages={settings.matchProfileLanguages}
+          spokenLanguages={(await prisma.language.findMany({ orderBy: { sort: "asc" }, select: { name: true } })).map((row) => row.name)}
         />
       ) : section === "scoring" ? (
         <ScoringSection initial={scoringView(await loadScoringConfig())} scoringModel={scoringAiView?.model ?? null} />

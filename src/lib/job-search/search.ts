@@ -376,6 +376,8 @@ export const searchPortalSchema = z.object({
   employers: z.number().int().min(0).optional().catch(undefined),
   /** And by the job site list (public issue 187). */
   sites: z.number().int().min(0).optional().catch(undefined),
+  /** And by the excluded-title or spoken-language filter. */
+  titles: z.number().int().min(0).optional().catch(undefined),
 });
 export type SearchPortal = z.output<typeof searchPortalSchema>;
 
@@ -432,6 +434,18 @@ export type LibraryFilters = {
   payCurrency: string;
   /** "Estimate" (#530): at least this fit estimate out of 100, by the profile Fits names or each posting's best; null for any. */
   estimate: number | null;
+  /** "Where" location filter chip: any, my workplace, my country, or remote. */
+  where: LibraryWhere;
+};
+
+/** "Where" filter on Positions: filters by active profile workplace, home country, or remote. */
+export const LIBRARY_WHERES = ["any", "workplace", "country", "remote"] as const;
+export type LibraryWhere = (typeof LIBRARY_WHERES)[number];
+export const WHERE_LABELS: Record<LibraryWhere, string> = {
+  any: "any",
+  workplace: "my workplace",
+  country: "my country",
+  remote: "remote",
 };
 
 /** The amounts the Salary filter offers, a year. */
@@ -459,7 +473,7 @@ export const FOUND_BY_AGENT = "agent";
 export const foundSearchIds = (found: string | null): string[] | null =>
   found && found !== FOUND_BY_AGENT ? found.split(",").map((id) => id.trim()).filter(Boolean) : null;
 
-export const DEFAULT_FILTERS: LibraryFilters = { tab: "positions", show: "open", found: null, portal: null, age: "any", covers: "any", fits: null, sort: "fit", pay: null, payCurrency: "", estimate: null };
+export const DEFAULT_FILTERS: LibraryFilters = { tab: "positions", show: "open", found: null, portal: null, age: "any", covers: "any", fits: null, sort: "fit", pay: null, payCurrency: "", estimate: null, where: "any" };
 
 /**
  * The library's filters in the URL. Links from before E22-5 still work:
@@ -483,6 +497,7 @@ export function libraryFromParams(params: Record<string, string | string[] | und
     sort: one(params.sort) === "new" ? "new" : "fit",
     ...salaryFromParams(params),
     estimate: estimateFromParams(one(params.estimate)),
+    where: LIBRARY_WHERES.find((value) => value === one(params.where)) ?? "any",
   };
 }
 
@@ -512,6 +527,7 @@ export function libraryHref(filters: Partial<LibraryFilters>): string {
   if (filters.fits) params.set("fits", filters.fits);
   if (filters.sort === "new") params.set("sort", "new");
   if (filters.estimate) params.set("estimate", String(filters.estimate));
+  if (filters.where && filters.where !== "any") params.set("where", filters.where);
   if (filters.pay) {
     params.set("salary", String(filters.pay));
     if (filters.payCurrency) params.set("salaryIn", filters.payCurrency);
