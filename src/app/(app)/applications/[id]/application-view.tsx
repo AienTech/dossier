@@ -1532,6 +1532,7 @@ export function ApplicationView({
           {resume && resumeTheme && resumeUnits ? (
             <DocumentPreview
               zoomControls
+              defaultZoom="fit-width"
               maxWidth={820}
               meta={pdfButton("resume")}
               notice={writingStrip || (resume.trimmed?.length ? <TrimmedNotice items={resume.trimmed} onPutBack={putBack} /> : undefined)}
@@ -1597,6 +1598,7 @@ export function ApplicationView({
           {letter && letterTheme && letterUnits ? (
             <DocumentPreview
               zoomControls
+              defaultZoom="fit-width"
               maxWidth={820}
               label={
                 <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
