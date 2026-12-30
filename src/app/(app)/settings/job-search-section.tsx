@@ -1,5 +1,6 @@
 "use client";
 
+import { Plus } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import { ArbeitsagenturNote } from "@/components/arbeitsagentur-note";
@@ -17,11 +18,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { Toggle } from "@/components/ui/toggle";
 import { EMPLOYERS_MOST } from "@/lib/job-search/employers";
 import type { JobSource, JSearchHost } from "@/lib/job-search/search";
+import { excludedSite, SITES_MOST, sitesFromText } from "@/lib/job-search/sites";
 import { FREEHIRE_URL, JSEARCH_KEY_URLS, type JobSearchSettingsView, type PortalFieldView, type PortalView } from "@/lib/job-search/sources";
 import { cn } from "@/lib/cn";
 import { ARCHIVE_DAYS, DEFAULT_ARCHIVE_DAYS } from "@/lib/settings";
 
-import { keepWithdrawnPortal, removePortal, saveExcludedEmployers, savePortalField, savePortalKey, setPortalOn, testPortal, updatePortal, updateSettings } from "./actions";
+import { keepWithdrawnPortal, removePortal, saveExcludedEmployers, saveExcludedSites, savePortalField, savePortalKey, setPortalOn, testPortal, updatePortal, updateSettings } from "./actions";
 import { AddPortal } from "./add-portal";
 import { BrowsePortals } from "./browse-portals";
 import { SettingsSectionIntro } from "./settings-screen";
@@ -125,11 +127,17 @@ export function JobSearchSection({
   initial,
   archiveDays = DEFAULT_ARCHIVE_DAYS,
   excludedEmployers = [],
+  excludedSites = [],
+  knownSites = [],
 }: {
   initial: JobSearchSettingsView;
   archiveDays?: number;
   /** "Leave out these employers" (#236), as saved. */
   excludedEmployers?: readonly string[];
+  /** "Leave out these job sites" (public issue 187), as saved. */
+  excludedSites?: readonly string[];
+  /** The sites the postings here are from, to add with a click. */
+  knownSites?: readonly string[];
 }) {
   const track = useTrackSave();
   const [view, setView] = useState(initial);
@@ -179,6 +187,7 @@ export function JobSearchSection({
           </Select>
         </Card>
         <ExcludedEmployers initial={excludedEmployers} track={track} />
+        <ExcludedSites initial={excludedSites} known={knownSites} track={track} />
       </div>
     </>
   );
@@ -412,3 +421,50 @@ function ExcludedEmployers({ initial, track }: { initial: readonly string[]; tra
   );
 }
 
+/**
+ * "Leave out these job sites" (public issue 187): sites, one a line, whose postings are left out as the employers' above
+ * are. A portal such as JSearch searches many at once. The ones postings here are from are a click away, spelled as the
+ * portal does.
+ */
+function ExcludedSites({ initial, known, track }: { initial: readonly string[]; known: readonly string[]; track: ReturnType<typeof useTrackSave> }) {
+  const [text, setText] = useState(initial.join("\n"));
+  const saved = useRef(initial.join("\n"));
+  const save = async (next: string) => {
+    if (next.trim() === saved.current.trim()) return;
+    const result = toastResult(await track(saveExcludedSites({ text: next })));
+    if (!result.ok) return;
+    saved.current = result.data.sites.join("\n");
+    setText(saved.current);
+  };
+  const add = (site: string) => {
+    const next = [text.trim(), site].filter(Boolean).join("\n");
+    setText(next);
+    void save(next);
+  };
+  const listed = sitesFromText(text);
+  const suggested = known.filter((site) => !excludedSite({ via: site, url: "" }, listed));
+  return (
+    <Card className="flex flex-col gap-3">
+      <Textarea
+        label="Leave out these job sites"
+        hint={`One name or web address a line, up to ${SITES_MOST}. Some portals, such as JSearch, bring postings from many sites and name each one. Postings from these sites are left out of every search and hidden in Positions, as with employers above.`}
+        placeholder={"JobLeads\njooble.org"}
+        textareaClassName="min-h-28"
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onBlur={() => void save(text)}
+      />
+      {suggested.length > 0 && (
+        <div role="group" aria-label="Sites your postings are from" className="flex flex-wrap items-center gap-2">
+          <span className="text-meta text-muted">Your postings are from:</span>
+          {suggested.map((site) => (
+            <Button key={site} variant="secondary" size="sm" aria-label={`Leave out ${site}`} onClick={() => add(site)}>
+              <Plus size={14} aria-hidden="true" />
+              {site}
+            </Button>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+}

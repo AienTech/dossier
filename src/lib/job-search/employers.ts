@@ -14,7 +14,7 @@ export const EMPLOYERS_MOST = 100;
 const NAME_MOST = 100;
 
 /** A name as its words, the way they're compared: lower case, without accents or punctuation, "&" as "and". */
-function wordsOf(name: string): string[] {
+export function wordsOf(name: string): string[] {
   return name
     .normalize("NFKD")
     .replace(/\p{M}/gu, "")
@@ -55,6 +55,3 @@ export function excludedEmployer(company: string | null | undefined, list: reado
   }
   return null;
 }
-
-/** "3 left out by your employer list", for a line or a message; empty for none. */
-export const leftOutLine = (count: number): string => (count > 0 ? `${count} left out by your employer list` : "");

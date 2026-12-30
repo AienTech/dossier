@@ -367,6 +367,15 @@ describe("freezeSentApplications (#299)", () => {
     expect(await freezeSentApplications()).toBe(0);
     expect((await loadDocuments(sent)).profile.experience[0].role).toBe("Designer");
   });
+
+  it("leaves each its last update, as nothing about the application changed (public issue 188)", async () => {
+    const id = await draft("SENT", new Date());
+    const updatedAt = new Date("2026-01-02T03:04:05.000Z");
+    await prisma().application.update({ where: { id }, data: { updatedAt } });
+
+    expect(await freezeSentApplications()).toBe(1);
+    expect((await prisma().application.findUniqueOrThrow({ where: { id }, select: { updatedAt: true } })).updatedAt).toEqual(updatedAt);
+  });
 });
 
 describe("each entry's skills on a sent resume (E36-3)", () => {
@@ -425,6 +434,15 @@ describe("resumes sent before 1.16 (E36-2)", () => {
     expect((await frozenOf(open)).frozen).toBeNull();
 
     expect(await keepSentLinksAsAddresses()).toBe(0);
+  });
+
+  it("keep their last update (public issue 188)", async () => {
+    const id = await sentBefore();
+    const updatedAt = new Date("2026-01-02T03:04:05.000Z");
+    await prisma().application.update({ where: { id }, data: { updatedAt } });
+
+    expect(await keepSentLinksAsAddresses()).toBe(1);
+    expect((await prisma().application.findUniqueOrThrow({ where: { id }, select: { updatedAt: true } })).updatedAt).toEqual(updatedAt);
   });
 
   it("draw the resume with the addresses it was sent with", async () => {

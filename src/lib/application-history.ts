@@ -2,6 +2,7 @@ import type { DocumentKind, VersionCause } from "@/generated/prisma/enums";
 import { withOwnGuidance } from "@/lib/ai/guidance";
 import { isAnswer } from "@/lib/ai/tasks/answer-question";
 import { DOCUMENT_LABELS } from "@/lib/file-name";
+import type { FormAnswer } from "@/lib/form-answers";
 
 // An application's history (E30-11, AP2): one feed across its documents,
 // built from their versions (E8-10), with the questions answered in Ask
@@ -19,7 +20,7 @@ export type VersionRow = {
 };
 
 /** A chat message, as the feed reads it. */
-export type MessageRow = { id: string; role: "USER" | "AI"; text: string; hasEdits: boolean; writtenWith: string | null; createdAt: Date; undone?: boolean };
+export type MessageRow = { id: string; role: "USER" | "AI"; text: string; /** Answers for a form (public issue 153). */ answers?: FormAnswer[]; hasEdits: boolean; writtenWith: string | null; createdAt: Date; undone?: boolean };
 
 /** One version an entry made: "Resume v4", and the one before it, which Undo brings back. */
 type EntryVersion = { document: DocumentKind; id: string; number: number; previousId: string | null };
@@ -40,7 +41,7 @@ export type HistoryEntry =
       /** The AI wrote it with guidance the user changed in Settings → Prompts (E39-4). */
       ownGuidance?: true;
     }
-  | { kind: "answer"; id: string; at: string; question: string; text: string };
+  | { kind: "answer"; id: string; at: string; question: string; text: string; /** For an application form, to paste (public issue 153). */ answers?: FormAnswer[] };
 
 const WHY: Record<VersionCause, string> = {
   WRITTEN: "Tailoring",
@@ -143,7 +144,7 @@ export function historyFeed({ versions, messages }: { versions: readonly Version
   const answers: HistoryEntry[] = messages.flatMap((message, index) => {
     if (message.role !== "AI" || !isAnswer(message.writtenWith)) return [];
     const question = messages.slice(0, index).findLast((entry) => entry.role === "USER");
-    return [{ kind: "answer", id: message.id, at: message.createdAt.toISOString(), question: question?.text ?? "", text: message.text }];
+    return [{ kind: "answer", id: message.id, at: message.createdAt.toISOString(), question: question?.text ?? "", text: message.text, ...(message.answers ? { answers: message.answers } : {}) }];
   });
 
   return [...changes, ...answers].sort((a, b) => b.at.localeCompare(a.at));

@@ -173,7 +173,7 @@ export async function loadAiSettingsView(): Promise<AiSettingsView> {
     keyState: keyStateOf(saved, config),
     keyEnding: keyEnding(saved),
     // The last connection test, if it tested what's chosen now (E34-1).
-    test: test && test.provider === config.provider && test.baseUrl === config.baseUrl && test.model === model ? { at: test.at, ok: test.ok, seconds: test.seconds, error: test.error } : null,
+    test: test && test.provider === config.provider && test.baseUrl === config.baseUrl && test.model === model ? { at: test.at, ok: test.ok, seconds: test.seconds, error: test.error, ...(test.thinking ? { thinking: test.thinking } : {}) } : null,
     timeoutSeconds: saved.aiTimeoutSeconds,
     envTimeoutSeconds: env.DOSSIER_AI_TIMEOUT_SECONDS ?? null,
     thinking: saved.aiThinking,

@@ -2,6 +2,7 @@ import { Creativity, Tone } from "@/generated/prisma/enums";
 import { TONES } from "@/lib/tones";
 
 import { GUIDANCE, WRITING_TASKS, type GuidanceKey, type GuidanceSetting, type WritingTask } from "./guidance";
+import { ANSWER_FORM_FORMAT } from "./tasks/answer-form";
 import { ANSWER_QUESTION_FORMAT } from "./tasks/answer-question";
 import { DAILY_NOTE_FORMAT } from "./tasks/daily-note";
 import { UNTRUSTED_EMAIL } from "./tasks/classify-reply";
@@ -28,6 +29,7 @@ const PROMPTS: Record<WritingTask, { name: string; about: string }> = {
   "regenerate-unit": { name: "Writing a part again", about: "Regenerate on one part of a resume, a letter or an email, and Write it on a part you add." },
   "refine-chat": { name: "Changes you ask for", about: "What you ask for in the chat on an application." },
   "answer-question": { name: "Answers in Ask", about: "Questions about a job, which change nothing." },
+  "answer-form": { name: "Answers for application forms", about: "What goes into an employer's form, written as you, with Answer a form." },
   "write-message": { name: "Follow-ups and answers to an offer", about: "A follow-up on a quiet application, and accepting, declining or asking about an offer." },
   "draft-reply": { name: "Answers to an employer's email", about: "A draft answer to a mail in your inbox." },
   "prepare-interview": { name: "The interview checklist", about: "Getting ready for an interview." },
@@ -62,6 +64,7 @@ const RULES: Record<WritingTask, { serves?: boolean; truthful?: boolean; languag
   "regenerate-unit": { truthful: true, language: true, material: "posting" },
   "refine-chat": { serves: true, truthful: true, language: true, material: "posting" },
   "answer-question": { language: true, material: "posting" },
+  "answer-form": { truthful: true, material: "posting" },
   "write-message": { language: true, material: "posting" },
   "draft-reply": { truthful: true, material: "email" },
   "prepare-interview": { truthful: true, language: true, material: "posting" },
@@ -75,6 +78,7 @@ const FORMATS: Record<WritingTask, string> = {
   "regenerate-unit": REGENERATE_UNIT_FORMAT,
   "refine-chat": REFINE_CHAT_FORMAT,
   "answer-question": ANSWER_QUESTION_FORMAT,
+  "answer-form": ANSWER_FORM_FORMAT,
   "write-message": WRITE_MESSAGE_FORMAT,
   "draft-reply": DRAFT_REPLY_FORMAT,
   "prepare-interview": PREPARE_INTERVIEW_FORMAT,

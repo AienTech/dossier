@@ -17,6 +17,7 @@ import { titleLineText } from "@/lib/profile-update";
 import { fitFromAnswers } from "@/lib/fit";
 import { countryCodeFor, countryName } from "@/lib/job-search/countries";
 import { fullText } from "@/lib/job-search/find";
+import { sumLeftOut } from "@/lib/job-search/left-out";
 import { sourceInfo } from "@/lib/job-search/sources";
 import {
   DEFAULT_FILTERS,
@@ -397,12 +398,14 @@ export function createDossierServer(origin: string, { readOnly = false }: { read
         if (!ran.ok) return failure(ran.message);
         const search = await loadSearch(ran.id);
         if (!search) return failure("The search ran, but couldn't be read back. Try again.");
+        const left = sumLeftOut(search.portals);
         return text({
           search_id: search.id,
           searched: searchedLine(query, countryName(country)),
           found: search.postings.length,
-          // Employers on the user's list in Settings → Job search (#236): never kept, so there's nothing to score.
-          left_out_by_employer_list: search.portals.reduce((sum, portal) => sum + (portal.employers ?? 0), 0) || undefined,
+          // Employers and job sites on the user's lists in Settings → Job search (#236, public issue 187): never kept, so there's nothing to score.
+          left_out_by_employer_list: left.employers || undefined,
+          left_out_by_job_site_list: left.sites || undefined,
           more_available: search.next !== null,
           postings: search.postings.map((posting, index) => postingLine(posting, index + 1)),
           link: linkTo(`/jobs?search=${search.id}`),

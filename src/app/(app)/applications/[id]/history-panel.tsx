@@ -8,6 +8,7 @@ import type { HistoryEntry } from "@/lib/application-history";
 import { formatShortDate } from "@/lib/dates";
 import { DOCUMENT_LABELS } from "@/lib/file-name";
 
+import { FormAnswers } from "./form-answers";
 import { MessageText } from "./latest-reply";
 
 /** "29 Sep, 14:05", in the browser's time zone, dated as elsewhere in the app. */
@@ -91,9 +92,10 @@ export function HistoryPanel({
                   </>
                 ) : (
                   <>
-                    <p className="font-medium break-words">{entry.question}</p>
+                    <p className="line-clamp-4 font-medium break-words">{entry.question}</p>
                     <div className="flex flex-col gap-1.5 text-document">
                       <MessageText text={entry.text} />
+                      {entry.answers && <FormAnswers answers={entry.answers} />}
                     </div>
                   </>
                 )}

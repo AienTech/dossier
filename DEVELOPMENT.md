@@ -78,6 +78,21 @@ The Base resume is the profile as a resume, so nothing is edited on it (E36-11):
 
 The AI and the connector work on a resume's own parts as on any other (E36-12). Regenerate, Ask AI and the chat read the application's copy of the profile (`profileOfApplication()`), which has the parts added by hand, and the fact guard also counts what the application's documents already say (`ownText()`): the text of every part that isn't marked "check this", so what the user wrote by hand backs a later rewrite of it, and a marked detail doesn't vouch for itself. The chat only changes parts that exist; it never adds one or empties one. The connector's `get_application` gives the resume as edited, each part with its id and its title line as this resume has it, and says which parts the profile doesn't have; `update_application` writes from the copy and leaves every part it doesn't name as it is, in its place.
 
+### Public pages
+
+A profile's public page (1.17) is a `PublicPage` row, with a `PublicLink` for each private link. It has two halves:
+
+- `draft` is what the user chose (`src/lib/public-page/draft.ts`): the sections and their order, hidden entries, shown contact details, the look and the CSS. The screen (`src/app/(app)/public-page/`) saves it with every change. Hidden entries are listed, so a new job is on the page; contact details are listed when they're shown, so a new one isn't.
+- `published` is the copy visitors get. `pageCopy()` (`copy.ts`) makes it on Publish from the profile and the draft, naming each field that goes in: a field the profile gains later stays out until it's added there. `null` while the page is offline.
+
+`PublicPage` (`src/components/public-page/public-page.tsx`) draws a copy and nothing else. The visitor's route (`src/app/p/`) gives it the published one, through `openPage()`, which checks the access, the link and its expiry; the preview (`src/app/page-preview/`) gives it the one Publish would make now. "Changes to publish" is those two compared (`statusOf()` in `data.ts`). Access, the address and Take it offline apply at once.
+
+The user's CSS comes last and in no cascade layer, and the built-in styles are in `@layer public-page`, so theirs wins. What it can rely on is in [src/components/public-page/README.md](src/components/public-page/README.md), and a test keeps that list true. `cssProblem()` refuses CSS that loads anything, and `publicPagePolicy()` (`src/lib/csp.ts`) stops the browser from doing it. Keep `light-dark()` and `color-scheme` together in the stylesheet: the build rewrites both, and can't reach an inline `<style>`.
+
+A new design is a key in `PAGE_DESIGNS` (`look.ts`), its rules under `.page[data-design="…"]`, and its sketch in `look-panel.tsx`. The end-to-end tests run axe on each one, light and dark.
+
+An export has the choices, the address and the links, but not the copy, and an import brings every page back offline, so opening a file never puts anything on the web. The desktop app has no public pages, since nobody else can reach it.
+
 ### SQLite
 
 Dossier also runs on an SQLite file, when `DATABASE_URL` is one (`file:/data/dossier.db`), for a single container without a database server. `src/lib/database.ts` picks the client, and `prisma7.config.ts` the schema and migrations, from `DATABASE_URL`. The SQLite schema, `prisma/sqlite/schema.prisma`, is made from `prisma/schema.prisma`, which stays the only one to edit. After changing it, update the SQLite schema and make its migration too:

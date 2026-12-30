@@ -194,6 +194,34 @@ describe("Ask (E30-10, AP5)", () => {
   });
 });
 
+describe("Answer a form (public issue 153)", () => {
+  it("keeps the answers with the reply, changes no document, and sends them along with the next request", async () => {
+    const answers = [{ question: "Why Ledgerly?", answer: "I design tools for people who move money." }];
+    const mock = new MockProvider({ reply: () => ({ answers, reply: "Ready to paste." }) });
+    provider.current = mock;
+    changed.guidance = {};
+    await prisma().note.create({ data: { applicationId: "app-1", body: "Private: they pay badly" } });
+    const ask = async (text: string) => {
+      const message = await prisma().chatMessage.create({ data: { applicationId: "app-1", role: "USER", text } });
+      return refineJob.run({ applicationId: "app-1", messageId: message.id, request: text, target: null, viewing: "RESUME", mode: "form" }, context);
+    };
+    const result = await ask("Why Ledgerly? (max 300 characters)");
+    const saved = await lastMessage();
+    expect(result).toEqual({ messageId: saved.id, edited: [] });
+    expect(saved).toMatchObject({ role: "AI", text: "Ready to paste.", answers, edits: null, writtenWith: "answer-form@1" });
+    expect(await units("RESUME")).toEqual(resume);
+    expect(await prisma().documentVersion.count()).toBe(0);
+
+    await ask("Make it shorter");
+    const sent = JSON.stringify(mock.calls[1].messages);
+    expect(sent).toContain("I design tools for people who move money.");
+    expect(sent).toContain("Ledgerly is hiring a Senior Product Designer.");
+    // Neither the documents nor the notes go along.
+    expect(sent).not.toContain(resume[0].text);
+    expect(JSON.stringify(mock.calls)).not.toContain("they pay badly");
+  });
+});
+
 describe("the letter's contact details (E8-11)", () => {
   it("never sends the sender or signature to the model, and won't edit them", async () => {
     const framed = [

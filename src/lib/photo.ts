@@ -1,7 +1,7 @@
 // The profile photo (#224): cropped 3:4 in the browser and kept as a data
 // URL in the ProfileField table, so exports, backups and Delete everything
-// cover it like the rest of the profile. It's only ever drawn on resumes:
-// never sent to the AI.
+// cover it like the rest of the profile. It's only ever drawn on resumes
+// and, if chosen, on a public page (1.17): never sent to the AI.
 
 /**
  * The stored photo's size in pixels, 3:4. A theme's large photo (E35) is up
