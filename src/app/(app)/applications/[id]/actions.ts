@@ -533,17 +533,18 @@ const POSTING_REPLY = "I can change the resume, the cover letter or the email. S
 export const sendMessage = action(
   z.object({
     id: z.string().min(1),
-    text: z.string().trim().min(1, "Write what should change first.").max(2000),
+    /** Long enough to paste a form's questions at once. */
+    text: z.string().trim().min(1, "Write what should change first.").max(8000, "That's too long for one message. Send it in parts."),
     /** The document on screen; null on the Job posting and Notes tabs, and on the Email tab before there's an email. */
     viewing: z.enum(DocumentKind).nullable(),
     /** The unit picked with "Ask AI". */
     target: z.object({ document: z.enum(DocumentKind), unitId: z.string().min(1) }).nullable(),
-    /** Change, or Ask, which only answers (E30-10, AP5). */
-    mode: z.enum(["change", "ask"]).default("change"),
+    /** Change; Ask, which only answers (E30-10, AP5); or Answer a form, which answers its questions to paste (public issue 153). */
+    mode: z.enum(["change", "ask", "form"]).default("change"),
   }),
   async ({ id, text, viewing, target, mode }) => {
     if (!(await prisma.application.count({ where: { id } }))) throw new ActionError(GONE);
-    if (mode === "ask") target = null;
+    if (mode !== "change") target = null;
 
     if (mode === "change" && !viewing && !target) {
       const now = Date.now();

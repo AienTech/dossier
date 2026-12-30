@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { BUILT_IN_THEMES, type ThemeData } from "@/lib/themes";
 
@@ -57,6 +58,6 @@ export async function loadThemeUsage(): Promise<Record<string, number>> {
 }
 
 /** One theme, or null when it doesn't exist. */
-export async function loadTheme(id: string): Promise<ThemeData | null> {
-  return prisma.theme.findUnique({ where: { id }, select: THEME_FIELDS });
+export async function loadTheme(id: string, db: PrismaClient | Prisma.TransactionClient = prisma): Promise<ThemeData | null> {
+  return db.theme.findUnique({ where: { id }, select: THEME_FIELDS });
 }

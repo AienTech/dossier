@@ -166,6 +166,11 @@ export async function importExport(db: PrismaClient, data: DossierExport): Promi
       const first = [...profiles].sort((a, b) => a.sort - b.sort || a.createdAt.getTime() - b.createdAt.getTime())[0].id;
       const own = <T extends { profileId?: string }>(row: T) => ({ ...row, profileId: row.profileId && known.has(row.profileId) ? row.profileId : first });
 
+      // Public pages come back offline, whatever they were (1.17): only Publish puts one on the web.
+      const pages = (data.publicPages ?? []).filter((page) => known.has(page.profileId));
+      await tx.publicPage.createMany({ data: pages.map((page) => ({ ...omit(page, "links"), draft: page.draft as Prisma.InputJsonValue })) });
+      await tx.publicLink.createMany({ data: pages.flatMap((page) => page.links.map((link) => ({ ...link, pageId: page.id }))) });
+
       await tx.profileField.createMany({ data: profile.fields.filter((field) => !isOwnBasic(field.key)) });
       await tx.skill.createMany({ data: profile.skills.map(own) });
       await tx.language.createMany({ data: profile.languages });
@@ -232,7 +237,7 @@ export async function importExport(db: PrismaClient, data: DossierExport): Promi
       });
       await tx.chatMessage.createMany({
         data: applications.flatMap((application) =>
-          application.messages.map((message) => ({ ...message, applicationId: application.id, edits: json(message.edits) })),
+          application.messages.map((message) => ({ ...message, applicationId: application.id, edits: json(message.edits), answers: json(message.answers) })),
         ),
       });
       await tx.note.createMany({

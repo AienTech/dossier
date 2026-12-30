@@ -76,6 +76,12 @@ describe("historyFeed (E30-11)", () => {
     expect(feed).toHaveLength(2);
   });
 
+  it("keeps the answers for a form with their question (public issue 153)", () => {
+    const answers = [{ question: "Why us?", answer: "I like payments." }];
+    const feed = historyFeed({ versions: [], messages: [message("m1", "USER", "Why us? (max 50 words)", 20), message("m2", "AI", "Ready.", 25, { writtenWith: "answer-form@1", answers })] });
+    expect(feed).toEqual([{ kind: "answer", id: "m2", at: at(25).toISOString(), question: "Why us? (max 50 words)", text: "Ready.", answers }]);
+  });
+
   it("says which changes the AI wrote with the user's own guidance (E39-4)", () => {
     const feed = historyFeed({
       versions: [

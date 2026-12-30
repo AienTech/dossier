@@ -3,7 +3,7 @@ import "server-only";
 import { z } from "zod";
 
 import type { PrismaClient } from "@/generated/prisma/client";
-import { AgentCandidateStatus, ApplicationOrigin, ApplicationStatus, ChatRole, CustomSectionCountsAs, CustomSectionFormat, DateStyle, Density, DocumentKind, FunnelStage, HeaderStyle, HeadingStyle, LanguageLevel, NotificationChannelType, PhotoPosition, PhotoShape, SentVia, SidebarStyle, StartupStatus, ThemeAlign, ThemeFont, ThemeLayout, Tone, VersionCause } from "@/generated/prisma/enums";
+import { AgentCandidateStatus, ApplicationOrigin, ApplicationStatus, ChatRole, CustomSectionCountsAs, CustomSectionFormat, DateStyle, Density, DocumentKind, FunnelStage, HeaderStyle, HeadingStyle, LanguageLevel, NotificationChannelType, PhotoPosition, PhotoShape, PublicAccess, SentVia, SidebarStyle, StartupStatus, ThemeAlign, ThemeFont, ThemeLayout, Tone, VersionCause } from "@/generated/prisma/enums";
 import { SCORER_KEY_SETTINGS } from "@/lib/scoring/scorers";
 import { decryptApiKey } from "@/lib/ai/api-key";
 import { agentSearchInputSchema, MAX_AGENT_SEARCHES } from "@/lib/agent/search";
@@ -25,10 +25,10 @@ import { workplaceFrom } from "@/lib/profile-workplace";
 // behind: they belong to the server or the mailbox, not the user's data.
 
 export const EXPORT_FORMAT = "dossier-export";
-/** Bump when the file's shape changes; imports refuse versions they don't know. 2 added Find jobs' postings and keys (E14-9), 3 projects (PRO-13) and the job agent (E16), 4 facts (PRO-14, APP-15), 5 publications (#218), the profile photo's theme and application options (#224) and Startups (#222), 6 the line about a role's company (#257), 7 skill groups (#280), 8 certifications (#293) and volunteering (#294), 9 resume section order (#297), custom sections (#298) and what sent applications were sent with (#299), and the board's order (public issue 60), 10 the tailored resume's score (#370), 11 the job agent's recurring searches and which found each candidate (public PR 61), 12 the positions library and the portals (E22, E23), 13 several profiles (E24-1), 14 the gaps the user doesn't have (E30-5), 15 interview rounds, offers and drafted messages (E30-6, E30-7, E30-8), 16 the job agent's coverage per candidate and why it skipped one (E32-2, E32-5), 17 the themes' new looks (E35-2) and the links in Basics, a "links" row among the profile's fields in place of "website" and "linkedin" (E36-1). */
-export const EXPORT_SCHEMA_VERSION = 17;
+/** Bump when the file's shape changes; imports refuse versions they don't know. 2 added Find jobs' postings and keys (E14-9), 3 projects (PRO-13) and the job agent (E16), 4 facts (PRO-14, APP-15), 5 publications (#218), the profile photo's theme and application options (#224) and Startups (#222), 6 the line about a role's company (#257), 7 skill groups (#280), 8 certifications (#293) and volunteering (#294), 9 resume section order (#297), custom sections (#298) and what sent applications were sent with (#299), and the board's order (public issue 60), 10 the tailored resume's score (#370), 11 the job agent's recurring searches and which found each candidate (public PR 61), 12 the positions library and the portals (E22, E23), 13 several profiles (E24-1), 14 the gaps the user doesn't have (E30-5), 15 interview rounds, offers and drafted messages (E30-6, E30-7, E30-8), 16 the job agent's coverage per candidate and why it skipped one (E32-2, E32-5), 17 the themes' new looks (E35-2) and the links in Basics, a "links" row among the profile's fields in place of "website" and "linkedin" (E36-1), 18 the chat's answers for application forms (public issue 153) and each profile's public page. */
+export const EXPORT_SCHEMA_VERSION = 18;
 /** The versions imports can read. */
-export const EXPORT_SCHEMA_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+export const EXPORT_SCHEMA_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
 
 /** The setting that holds the encrypted API key, which only this server can read. */
 const API_KEY_SETTING = "apiKeyEnc";
@@ -56,6 +56,8 @@ export const INSTALL_SETTINGS: readonly string[] = [
   "aiTest",
   // When scoring last couldn't reach its model (E37-2): this server's trouble, not the data's.
   "scoringUnreachable",
+  // When each portal last passed its connection test (public issue 199): this server's connection.
+  "portalsTestedAt",
   "updateCheckDay",
   "updateDismissed",
   "announcementFeed",
@@ -250,6 +252,8 @@ const chatMessage = z.object({
   text,
   targetUnit: text.nullable(),
   edits: z.unknown().nullable(),
+  /** Answers for a form (public issue 153); absent in files before version 18. */
+  answers: z.unknown().nullable().optional(),
   undone: z.boolean(),
   previousTone: z.enum(Tone).nullable(),
   writtenWith: text.nullable(),
@@ -473,14 +477,34 @@ const postingSearch = z.object({
   updatedAt: date,
 });
 
+/**
+ * A profile's public page (1.17): what was chosen for it, its address and
+ * its private links, but not the copy that's out. An import brings every
+ * page back offline: opening a file on another server, or an old backup on
+ * this one, shouldn't put anything on the web. Publish does, at the same
+ * address, and the same links work again.
+ */
+const publicPage = z.object({
+  id: text,
+  profileId: text,
+  slug: text,
+  access: z.enum(PublicAccess),
+  draft: z.unknown(),
+  links: z.array(z.object({ id: text, name: text, token: text, expiresAt: optionalDate, createdAt: date })).default([]),
+  createdAt: date,
+  updatedAt: date,
+});
+
 /** An export file as read back (E10-6). */
 export const exportSchema = z.object({
   format: z.literal(EXPORT_FORMAT),
-  schemaVersion: z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]),
+  schemaVersion: z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]),
   appVersion: text,
   exportedAt: date,
   /** From version 13 (E24-1): every profile; the rows below say whose they are. Before, one profile, made from the headline, summary and Base resume settings. */
   profiles: z.array(profileRow).optional(),
+  /** Each profile's public page; absent in files before 1.17. */
+  publicPages: z.array(publicPage).default([]),
   /** The shared basics, languages and facts, and every profile's rows. */
   profile: z.object({
     fields: z.array(keyValue),
@@ -608,6 +632,10 @@ export async function buildExport(
       tx.startup.findMany({ orderBy: { createdAt: "asc" } }),
       tx.startupBlock.findMany({ orderBy: { createdAt: "asc" } }),
     ]);
+    const publicPages = await tx.publicPage.findMany({
+      orderBy: { createdAt: "asc" },
+      select: { id: true, profileId: true, slug: true, access: true, draft: true, links: { omit: { pageId: true }, orderBy: { createdAt: "asc" } }, createdAt: true, updatedAt: true },
+    });
     const installedPortals = await tx.installedPortal.findMany({ orderBy: { installedAt: "asc" } });
     // Without their secrets, their failures or whether they're paused: those belong to this install.
     const notificationChannels = await tx.notificationChannel.findMany({
@@ -645,6 +673,7 @@ export async function buildExport(
       appVersion,
       exportedAt: now,
       profiles: profiles.map((entry) => ({ ...entry, settings: storedSettings(entry.settings), workplace: workplaceFrom(entry.workplace) })),
+      publicPages,
       profile: {
         fields,
         skills,

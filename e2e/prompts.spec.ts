@@ -20,7 +20,7 @@ test("changes how the cover letter and the formal tone are written, and the next
   await page.goto("/settings?section=prompts");
   await expect(page.getByRole("heading", { name: "Prompts", level: 2 })).toBeVisible();
   const prompts = page.getByRole("region", { name: "What it writes" });
-  await expect(prompts.locator("details")).toHaveCount(10);
+  await expect(prompts.locator("details")).toHaveCount(11);
   await expect(page.getByRole("region", { name: /^Shared/ }).locator("details")).toHaveCount(8);
 
   // The letter: its guidance in a box, the fixed part under it, locked.

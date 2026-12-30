@@ -73,7 +73,7 @@ async function aiInputs(settings: SettingsData): Promise<StatusInputs["ai"]> {
   };
 }
 
-async function jobsInputs(): Promise<StatusInputs["jobs"]> {
+async function jobsInputs(settings: SettingsData): Promise<StatusInputs["jobs"]> {
   const [config, searches] = await Promise.all([
     loadJobSearchConfig(),
     prisma.postingSearch.findMany({ orderBy: { createdAt: "desc" }, take: RECENT_SEARCHES, select: { createdAt: true, portals: true } }),
@@ -87,8 +87,9 @@ async function jobsInputs(): Promise<StatusInputs["jobs"]> {
       throw error;
     }
   };
+  const testedAt = (id: string) => (settings.portalsTestedAt[id] ? new Date(settings.portalsTestedAt[id]) : null);
   return {
-    portals: config.portals.filter((portal) => portal.offered).map((portal) => ({ id: portal.id, name: sourceInfo(portal.id).name, on: portal.on, setupProblem: portal.on ? setupProblem(portal.id) : null })),
+    portals: config.portals.filter((portal) => portal.offered).map((portal) => ({ id: portal.id, name: sourceInfo(portal.id).name, on: portal.on, setupProblem: portal.on ? setupProblem(portal.id) : null, testedAt: testedAt(portal.id) })),
     runs: searches.map((search) => ({ at: search.createdAt, portals: portalsOf(search.portals) })),
   };
 }
@@ -120,7 +121,7 @@ export async function loadSettingsStatus(now = new Date()): Promise<SettingsStat
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const [ai, jobs, agent, google, scoringConfig, scoredThisMonth, channels, deliveries, backups, applications] = await Promise.all([
     aiInputs(settings),
-    jobsInputs(),
+    jobsInputs(settings),
     agentInputs(settings, now),
     googleInputs(),
     loadScoringConfig(),
