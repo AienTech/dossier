@@ -5,6 +5,7 @@ import { loadAiConfig, loadAiSettingsView, loadAiSettingsViewFor } from "@/lib/a
 import { agentPortal, jobSearchView, loadJobSearchConfig } from "@/lib/job-search/config";
 import { portalUpdates } from "@/lib/portals/updates";
 import { COUNTRIES } from "@/lib/job-search/countries";
+import { sitesInLibrary } from "@/lib/library";
 import { isDesktopApp } from "@/lib/desktop";
 import { loadSearch } from "@/lib/posting-searches";
 import { agentPortals } from "@/lib/agent/run";
@@ -81,7 +82,13 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           <AiBehaviour initial={{ creativity: settings.creativity, strict: settings.strict, showDiff: settings.showDiff, dailyNoteAi: settings.dailyNoteAi }} />
         </>
       ) : section === "jobs" ? (
-        <JobSearchSection initial={await jobSearchViewWithUpdates()} archiveDays={settings.archiveAfterDays} excludedEmployers={settings.excludedEmployers} />
+        <JobSearchSection
+          initial={await jobSearchViewWithUpdates()}
+          archiveDays={settings.archiveAfterDays}
+          excludedEmployers={settings.excludedEmployers}
+          excludedSites={settings.excludedSites}
+          knownSites={await sitesInLibrary()}
+        />
       ) : section === "scoring" ? (
         <ScoringSection initial={scoringView(await loadScoringConfig())} scoringModel={scoringAiView?.model ?? null} />
       ) : section === "agent" ? (

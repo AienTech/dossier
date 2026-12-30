@@ -45,6 +45,7 @@ const SCREENS = [
   "/profile?section=facts",
   "/profile/import",
   "/resume",
+  "/public-page",
   "/jobs",
   "/jobs?show=new",
   "/jobs?show=saved",
@@ -128,6 +129,44 @@ test("axe: Jump to, open with results (E27-6)", async ({ page, context, baseURL 
     await expect(page.getByRole("option").first()).toBeVisible();
     await expectAccessible(page);
   }
+});
+
+test("axe: the public page's Look and Sharing, and the page itself in every design, light and dark (1.17)", async ({ page, browser }) => {
+  await page.goto("/public-page");
+  await page.getByRole("checkbox", { name: /^Email/ }).check();
+  await page.getByRole("button", { name: "Choose entries in Experience" }).click();
+  await expectAccessible(page);
+  await page.getByRole("tab", { name: "Sharing" }).click();
+  await page.getByRole("radio", { name: /^Only private links/ }).click();
+  await page.getByLabel("Who it's for").fill("Northwind");
+  await page.getByRole("button", { name: "Make a link" }).click();
+  await expect(page.getByRole("button", { name: "Copy the link for Northwind" })).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("radio", { name: /^Anyone with the link/ }).click();
+  await page.getByRole("tab", { name: "Look" }).click();
+  await page.getByRole("radio", { name: "The visitor's" }).click();
+  await page.getByText("What you can style").click();
+  await expectAccessible(page);
+
+  const visitor = await (await browser.newContext({ storageState: { cookies: [], origins: [] } })).newPage();
+  const seen = async (check: string) => {
+    await page.getByRole("button", { name: /^Publish( changes)?$/ }).click();
+    await expect(page.getByRole("button", { name: "Published", exact: true })).toBeVisible();
+    await visitor.goto((await page.getByLabel("The page's address").textContent())!);
+    await expect(visitor.locator(check)).toBeVisible();
+    for (const colorScheme of ["light", "dark"] as const) {
+      await visitor.emulateMedia({ colorScheme });
+      await expectAccessible(visitor);
+    }
+  };
+  for (const design of ["Sidebar", "Banner", "Cards", "Column"]) {
+    await page.getByRole("radio", { name: new RegExp(`^${design}`) }).click();
+    await seen(`.page[data-design="${design.toLowerCase()}"]`);
+  }
+  await page.getByRole("radio", { name: "The resume in its theme" }).click();
+  await seen(".page-sheet");
+  await visitor.goto("/p/nobody");
+  await expectAccessible(visitor);
 });
 
 test.describe("signed out", () => {

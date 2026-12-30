@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { EMPLOYERS_MOST, employersFromText, excludedEmployer, leftOutLine } from "./employers";
+import { EMPLOYERS_MOST, employersFromText, excludedEmployer } from "./employers";
 
 describe("employers to leave out (#236)", () => {
   const list = ["Deloitte", "EY", "Bain", "Ernst & Young", "PwC", "Société Générale", "McKinsey & Company"];
@@ -41,11 +41,5 @@ describe("employers to leave out (#236)", () => {
     const many = Array.from({ length: 150 }, (_, index) => `Employer ${index}`).join("\n");
     expect(employersFromText(many)).toHaveLength(EMPLOYERS_MOST);
     expect(employersFromText("x".repeat(300))[0]).toHaveLength(100);
-  });
-
-  it("says how many were left out, and nothing for none", () => {
-    expect(leftOutLine(3)).toBe("3 left out by your employer list");
-    expect(leftOutLine(1)).toBe("1 left out by your employer list");
-    expect(leftOutLine(0)).toBe("");
   });
 });

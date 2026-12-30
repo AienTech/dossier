@@ -1,13 +1,13 @@
 "use client";
 
-import { Download, FileCheck, FileText, NotebookPen, Reply, Send, type LucideIcon } from "lucide-react";
+import { FileCheck, FileText, NotebookPen, Reply, Send, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useOptimistic, useRef, useState, useTransition } from "react";
 
 import { plainUnit, type PartRenderer, type SectionRenderer, type UnitRenderer } from "@/components/documents/document-page";
 import { DocumentPreview } from "@/components/documents/document-preview";
-import { DownloadPdfButton } from "@/components/documents/download-pdf-button";
+import { DownloadSplitButton } from "@/components/documents/download-split-button";
 import { TailoredLetter, TailoredResume } from "@/components/documents/tailored-documents";
 import { toast, toastResult } from "@/components/toast";
 import { Button } from "@/components/ui/button";
@@ -423,7 +423,7 @@ export function ApplicationView({
   const [reply, setReply] = useState<Rewrite | null>(refining ? { jobId: refining, revision: 0 } : null);
   // Replies being undone, shown as undone until the page has it.
   const [chatFocus, focusChat] = useState(0);
-  // Change or Ask in the composer (E30-10), and a reply hidden from above it.
+  // Change, Ask or Answer a form in the composer (E30-10), and a reply hidden from above it.
   const [mode, setMode] = useState<ComposerMode>("change");
   const [hiddenReply, setHiddenReply] = useState<string | null>(null);
   const [rewrites, setRewrites] = useState<Readonly<Record<string, Rewrite>>>(() =>
@@ -468,8 +468,8 @@ export function ApplicationView({
   /** The document on screen, which a chat message without a target is most likely about. */
   const onScreen = (): DocumentKind | null =>
     tab === "resume" && resume ? DocumentKind.RESUME : tab === "letter" && letter ? DocumentKind.COVER_LETTER : tab === "email" && email ? DocumentKind.EMAIL : null;
-  // Change needs a document to change; elsewhere the composer asks.
-  const composerMode: ComposerMode = onScreen() || target ? mode : "ask";
+  // Change needs a document to change; elsewhere the composer asks, unless it answers a form.
+  const composerMode: ComposerMode = mode === "change" && !onScreen() && !target ? "ask" : mode;
   /** Each document's units as the page has them. */
   const unitsByKind: Partial<Record<DocumentKind, Unit[]>> = { [DocumentKind.RESUME]: resume?.units, [DocumentKind.COVER_LETTER]: letter?.units, [DocumentKind.EMAIL]: email ?? undefined };
   // While a change shows where it landed, the requirement its new lines serve is selected (E30-12).
@@ -635,7 +635,7 @@ export function ApplicationView({
 
   /**
    * Sends a chat message (E8-5): a change to the document on screen, or the
-   * one said, or a question in Ask (E30-10); resolves to whether it went.
+   * one said, a question in Ask (E30-10) or a form's (public issue 153); resolves to whether it went.
    */
   const send = (text: string, about?: DocumentKind, as: ComposerMode = about ? "change" : composerMode) =>
     new Promise<boolean>((resolve) => {
@@ -653,7 +653,8 @@ export function ApplicationView({
           mode: as,
         });
         if (!result.ok) {
-          toast(result.error);
+          // The chat has no field to mark, so it says itself what's wrong with the message.
+          toast(result.fieldErrors?.text?.[0] ?? result.error);
           return resolve(false);
         }
         setTarget(null);
@@ -1339,10 +1340,16 @@ export function ApplicationView({
   const pdfButton = (doc: "resume" | "letter") => {
     const what = doc === "letter" ? "cover letter" : "tailored resume";
     return (
-      <DownloadPdfButton variant="secondary" size="sm" href={`/api/pdf?doc=${doc}&application=${application.id}`} progress={`Rendering your ${what} as a PDF…`}>
-        <Download size={14} aria-hidden="true" />
+      <DownloadSplitButton
+        variant="secondary"
+        size="sm"
+        pdfHref={`/api/pdf?doc=${doc}&application=${application.id}`}
+        wordHref={`/api/docx?doc=${doc}&application=${application.id}`}
+        pdfProgress={`Rendering your ${what} as a PDF…`}
+        wordProgress={`Preparing your ${what} as a Word document…`}
+      >
         <span className="sr-only">Download the {what} as a</span> PDF
-      </DownloadPdfButton>
+      </DownloadSplitButton>
     );
   };
   const historyButton = (document: DocumentKind) => (

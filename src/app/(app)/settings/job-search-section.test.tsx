@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobSource } from "@/lib/job-search/search";
 import { SOURCE_INFO, type JobKeyState, type JobSearchSettingsView, type PortalView } from "@/lib/job-search/sources";
 
-import { browsePortals, installFromCatalog, installPortalConfig, keepWithdrawnPortal, previewPortal, removePortal, saveExcludedEmployers, savePortalField, savePortalKey, setPortalOn, testPortal, updatePortal, updateSettings } from "./actions";
+import { browsePortals, installFromCatalog, installPortalConfig, keepWithdrawnPortal, previewPortal, removePortal, saveExcludedEmployers, saveExcludedSites, savePortalField, savePortalKey, setPortalOn, testPortal, updatePortal, updateSettings } from "./actions";
 import { PortalCatalog } from "./browse-portals";
 import { JobSearchSection } from "./job-search-section";
 
@@ -23,6 +23,7 @@ vi.mock("./actions", () => ({
   updatePortal: vi.fn(),
   keepWithdrawnPortal: vi.fn(),
   saveExcludedEmployers: vi.fn(),
+  saveExcludedSites: vi.fn(),
 }));
 vi.mock("@/components/toast", () => ({ toast: vi.fn(), toastResult: (result: unknown) => result }));
 
@@ -189,6 +190,30 @@ describe("JobSearchSection", () => {
   it("starts from the list that's saved", () => {
     render(<JobSearchSection initial={viewOf()} excludedEmployers={["Deloitte", "Ernst & Young"]} />);
     expect(screen.getByRole("textbox", { name: "Leave out these employers" })).toHaveValue("Deloitte\nErnst & Young");
+  });
+
+  it("keeps a list of job sites to leave out, and adds one the postings are from with a click (public issue 187)", async () => {
+    vi.mocked(saveExcludedSites).mockImplementation(async ({ text }) => ({ ok: true, data: { sites: text.split("\n") } }));
+    render(<JobSearchSection initial={viewOf()} excludedSites={["jooble.org"]} knownSites={["LinkedIn", "JobLeads", "Jooble"]} />);
+    const field = screen.getByRole("textbox", { name: "Leave out these job sites" });
+    expect(field).toHaveValue("jooble.org");
+    const known = screen.getByRole("group", { name: "Sites your postings are from" });
+    // One that's on the list, however it's written there, isn't offered again.
+    expect(within(known).getAllByRole("button").map((button) => button.textContent)).toEqual(["LinkedIn", "JobLeads"]);
+    await userEvent.click(within(known).getByRole("button", { name: "Leave out JobLeads" }));
+    expect(saveExcludedSites).toHaveBeenCalledWith({ text: "jooble.org\nJobLeads" });
+    await waitFor(() => expect(field).toHaveValue("jooble.org\nJobLeads"));
+    expect(within(known).queryByRole("button", { name: "Leave out JobLeads" })).toBeNull();
+
+    await userEvent.clear(field);
+    await userEvent.tab();
+    expect(saveExcludedSites).toHaveBeenLastCalledWith({ text: "" });
+  });
+
+  it("offers no sites when no posting names one", () => {
+    render(<JobSearchSection initial={viewOf()} />);
+    expect(screen.getByRole("textbox", { name: "Leave out these job sites" })).toHaveValue("");
+    expect(screen.queryByRole("group", { name: "Sites your postings are from" })).toBeNull();
   });
 
 });

@@ -79,5 +79,9 @@ describe("loadSettingsStatus (E34-1)", () => {
     }
     const { jobs } = await loadSettingsStatus(now);
     expect(jobs).toMatchObject({ tone: "look", note: "FreeHire stopped working", problem: { summary: "FreeHire has failed since 15 Nov", fix: "Fix FreeHire" } });
+
+    // Until its connection test works again (public issue 199).
+    await saveSettings({ portalsTestedAt: { FREEHIRE: now.toISOString() } });
+    expect((await loadSettingsStatus(now)).jobs).toMatchObject({ tone: "on", state: "FreeHire is on", problem: null });
   });
 });

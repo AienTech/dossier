@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Toggle } from "@/components/ui/toggle";
 import type { AiProvider } from "@/generated/prisma/enums";
-import { AI_TIMEOUT_LIMITS, API_KEY_UNREADABLE, defaultTimeoutSeconds, PROVIDER_OPTIONS, providerOption, takesThinking, type AiSettingsView, type Thinking } from "@/lib/ai/provider-options";
+import { AI_TIMEOUT_LIMITS, API_KEY_UNREADABLE, defaultTimeoutSeconds, PROVIDER_OPTIONS, providerOption, takesThinking, type AiSettingsView, type Thinking, type ThinkingOutcome } from "@/lib/ai/provider-options";
 import { cn } from "@/lib/cn";
 import { useAutosave } from "@/hooks/use-autosave";
 
@@ -35,7 +35,7 @@ import { SettingsSectionIntro } from "./settings-screen";
 type Connection =
   | { status: "untested" }
   | { status: "testing" }
-  | { status: "connected"; model: string; seconds: number; at: string }
+  | { status: "connected"; model: string; seconds: number; at: string; thinking?: ThinkingOutcome }
   | { status: "failed"; message: string; at: string };
 
 type ModelList = { loading: true } | { loading: false; models: string[]; problem: string | null };
@@ -62,12 +62,21 @@ function whereLine(provider: AiProvider, baseUrl: string, chosen: boolean): stri
   return WHERE_WORDS[whereItRuns(provider, baseUrl)];
 }
 
+/** What the last test showed of Thinking: Off, when it isn't simply off (public issue 190). */
+const OFF_OUTCOMES: Record<ThinkingOutcome, string> = {
+  lowest: "This model can't answer without thinking, so it's asked to think as little as it can (low).",
+  unsent: "This server took none of the ways of asking a model not to think, so the model thinks as the server decides.",
+};
+
+const offOutcome = (connection: Connection): string | null =>
+  connection.status === "connected" && connection.thinking ? OFF_OUTCOMES[connection.thinking] : null;
+
 /** The saved test's result, as the section starts (E34-1). */
 const savedConnection = (initial: AiSettingsView): Connection =>
   !initial.test
     ? { status: "untested" }
     : initial.test.ok
-      ? { status: "connected", model: initial.model, seconds: initial.test.seconds ?? 0, at: initial.test.at }
+      ? { status: "connected", model: initial.model, seconds: initial.test.seconds ?? 0, at: initial.test.at, thinking: initial.test.thinking }
       : { status: "failed", message: initial.test.error ?? "The connection test failed.", at: initial.test.at };
 
 /**
@@ -202,8 +211,11 @@ export function AiProviderSection({ initial, scoring }: { initial: AiSettingsVie
     setConnection({ status: "testing" });
     const result = await api.test({});
     if (!result.ok) setConnection({ status: "failed", message: result.error, at: new Date().toISOString() });
-    else if (result.data.connected) setConnection({ status: "connected", model: result.data.model, seconds: result.data.seconds, at: result.data.at });
-    else setConnection({ status: "failed", message: result.data.message, at: result.data.at });
+    else if (result.data.connected) {
+      // The scoring section's test says nothing of Thinking, which isn't its own.
+      const thinking = "thinking" in result.data ? result.data.thinking : undefined;
+      setConnection({ status: "connected", model: result.data.model, seconds: result.data.seconds, at: result.data.at, thinking });
+    } else setConnection({ status: "failed", message: result.data.message, at: result.data.at });
   };
 
   const models = [...new Set([...(modelList.loading ? [] : modelList.models), model].filter(Boolean))];
@@ -394,7 +406,7 @@ export function AiProviderSection({ initial, scoring }: { initial: AiSettingsVie
             value={thinking}
             hint={
               thinking === "off"
-                ? "The model is asked to answer without thinking first. An instruction the server refuses is left out."
+                ? (offOutcome(connection) ?? "The model is asked to answer without thinking first. An instruction the server refuses is left out.")
                 : "As the server decides. Choose Off when a thinking model's answers get cut off, or take too long."
             }
             onChange={(event) => void chooseThinking(event.target.value as Thinking)}

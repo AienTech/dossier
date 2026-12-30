@@ -6,6 +6,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildExport } from "@/lib/data-export";
 import { importExport, parseExport } from "@/lib/data-import";
+import { addPageLink, openPage, publishPage } from "@/lib/public-page/data";
 import { createTestClient, resetDatabase, TEST_PROFILE_ID } from "@/test/db";
 
 import { seedBuiltIns } from "../../../../prisma/seed/built-ins";
@@ -79,7 +80,13 @@ describe("deleteEverything (E10-8)", () => {
     await prisma().aiUsage.create({ data: { task: "extract-posting", provider: "ANTHROPIC", model: "claude-sonnet-5", inputTokens: 900, outputTokens: 300 } });
     // And the sections the user made (#298).
     await prisma().customSection.create({ data: { profileId: TEST_PROFILE_ID, title: "Awards", items: { create: { title: "Best Paper" } } } });
+    // And a public page with its private links, which is offline from then on (1.17).
+    await publishPage(TEST_PROFILE_ID, now);
+    const { slug, token } = await addPageLink(TEST_PROFILE_ID, "Northwind", null);
+    expect(await openPage(slug, token)).not.toBeNull();
     await expect(deleteEverything({ confirm: "DELETE" })).rejects.toThrow("NEXT_REDIRECT");
+    expect(await openPage(slug, token)).toBeNull();
+    expect([await prisma().publicPage.count(), await prisma().publicLink.count()]).toEqual([0, 0]);
     expect(redirected.to).toBe("/");
     const counts = await Promise.all([
       prisma().posting.count(),

@@ -7,8 +7,8 @@ import type { ReasoningEffort } from "openai/resources/shared";
 import type { UsageSink } from "@/lib/usage";
 
 import { AiError, TOO_LONG } from "../errors";
-import { BaseProvider, SCHEMA_REFUSED, withJsonSchema, type ChatAnswer, type ChatCall } from "../provider";
-import type { Thinking } from "../provider-options";
+import { BaseProvider, DEFAULT_MAX_TOKENS, SCHEMA_REFUSED, withJsonSchema, type ChatAnswer, type ChatCall } from "../provider";
+import type { Thinking, ThinkingOutcome } from "../provider-options";
 import { keyGuardedFetch } from "./guarded-fetch";
 import { timedFetch } from "./timed-fetch";
 import { apiAddress, ignoresSchemas, serverAt, type Server } from "./servers";
@@ -27,12 +27,28 @@ type Quirks = {
   /** With Thinking: Off (E37-7), an instruction not to think that this server refused, and so no longer gets. */
   noTemplateKwargs: boolean;
   noThinkingParam: boolean;
+  /**
+   * With Thinking: Off, a model that can't answer without thinking, which refused the effort "none": it's asked
+   * for "low", the least it takes, instead. Gemini 3 and later models are such (public issue 190).
+   */
+  lowestEffort: boolean;
   thinks: boolean;
   json: JsonMode;
 };
 
 /** Every instruction not to think, taken as refused: what a call falls back to when a server refuses in words we don't know. */
 const NO_INSTRUCTIONS = { noEffort: true, noTemplateKwargs: true, noThinkingParam: true } as const;
+
+// The effort "none" refused as a level the model doesn't have, rather than
+// the parameter itself: Gemini's "Thinking level MINIMAL is not supported for
+// this model", OpenAI's "'reasoning_effort' does not support 'none'".
+const LEVEL_REFUSED = /thinking[ _]level|reasoning[ _]effort.*\bnone\b|\bnone\b.*reasoning[ _]effort/i;
+
+// The `thinking` parameter named as such, quoted, as Gemini and OpenAI do: it
+// can then be told apart in a message that names other parameters too. The
+// quotes may come escaped: Gemini's error is an array, which the SDK passes
+// on as JSON text.
+const THINKING_PARAM = /\\*["'`]thinking\\*["'`]/;
 
 // What each server and model turned out to accept, so it's only learnt once:
 // newer OpenAI models refuse `temperature` and `max_tokens`, many compatible
@@ -52,6 +68,11 @@ const JSON_REFUSED = /response_format|json_schema|json_object|structured|invalid
 // An answer that didn't fit. OpenAI's newer models, such as gpt-6-luna,
 // refuse it with a 400 instead of sending it cut off (public PR 51).
 const NO_ROOM = /could not finish the message because max_tokens/i;
+
+// More room asked for than the model gives any answer ("max_tokens is too
+// large", "must be less than or equal to", "the valid range of max_tokens
+// is"), or than its context has left beside the prompt.
+const TOO_MUCH_ROOM = /max_(?:completion_)?tokens\b.*(?:too large|less than or equal|at most|valid range)|maximum context length/i;
 
 /**
  * The answer's text. Some servers, Mistral's among them, send a model that
@@ -133,6 +154,7 @@ export class OpenAICompatibleProvider extends BaseProvider {
       noEffort: false,
       noTemplateKwargs: false,
       noThinkingParam: false,
+      lowestEffort: false,
       thinks: false,
       // A server that ignores a schema silently never says so: start where the model can see it.
       json: ignoresSchemas(this.baseURL, call.model) ? "prompt" : "schema",
@@ -143,12 +165,15 @@ export class OpenAICompatibleProvider extends BaseProvider {
     // any of them, for this call. When that works, this server takes none, and it's remembered.
     const off = this.thinking === "off";
     let plain = false;
+    // A task that asks for more than the usual room, such as a whole profile, on a server that has less: the usual
+    // room, for this call. A short answer still fits it, and a long one ends as cut off, which says what to do.
+    let usualRoom = false;
     // A 400 or 422 naming a parameter this model doesn't take, or a gateway's
     // 404 for one: adapt and remember, once per parameter.
     for (;;) {
       const json: JsonMode = promptSchemas.has(schemaKey) ? "prompt" : (guessed ?? known.json);
       try {
-        const answer = await this.send(call, { ...known, json, ...(plain ? NO_INSTRUCTIONS : {}) });
+        const answer = await this.send(usualRoom ? { ...call, maxTokens: DEFAULT_MAX_TOKENS } : call, { ...known, json, ...(plain ? NO_INSTRUCTIONS : {}) });
         if (plain) {
           plain = false;
           known = { ...known, ...NO_INSTRUCTIONS };
@@ -173,14 +198,29 @@ export class OpenAICompatibleProvider extends BaseProvider {
           quirks.set(key, known);
           continue;
         }
+        // Before the parameters: this names `max_tokens` too, but isn't about its name.
+        if (!usualRoom && call.maxTokens > DEFAULT_MAX_TOKENS && TOO_MUCH_ROOM.test(message)) {
+          usualRoom = true;
+          continue;
+        }
+        // Thinking: Off, and a model that can't stop thinking: the least it takes, once, and from then on. Dropping the
+        // effort instead would leave the model's default, which on Gemini 4 is its most thinking, not its least.
+        if (off && this.reasoningEffort(call) === undefined && !known.noEffort && !known.lowestEffort && LEVEL_REFUSED.test(message)) {
+          known = { ...known, lowestEffort: true };
+          quirks.set(key, known);
+          continue;
+        }
         const jsonRefused = call.json !== undefined && JSON_REFUSED.test(message);
         const adapted: Quirks = {
           noTemperature: known.noTemperature || (call.temperature !== undefined && /temperature/i.test(message)),
           maxCompletionTokens: known.maxCompletionTokens || /max_tokens/.test(message),
-          noEffort: known.noEffort || (this.effortFor(call) !== undefined && /reasoning_effort/i.test(message)),
+          noEffort: known.noEffort || (this.effortFor(call, known) !== undefined && /reasoning_effort/i.test(message)),
           noTemplateKwargs: known.noTemplateKwargs || (off && /chat_template_kwargs|enable_thinking/i.test(message)),
-          // "thinking" alone: the parameter, when the message isn't about one of the other two.
-          noThinkingParam: known.noThinkingParam || (off && /\bthinking\b/i.test(message) && !/reasoning_effort|chat_template_kwargs|enable_thinking/i.test(message)),
+          // "thinking" quoted, as a parameter's name; or alone, when the message isn't about one of the other two or a level.
+          noThinkingParam:
+            known.noThinkingParam ||
+            (off && (THINKING_PARAM.test(message) || (/\bthinking\b/i.test(message) && !/reasoning_effort|chat_template_kwargs|enable_thinking/i.test(message) && !LEVEL_REFUSED.test(message)))),
+          lowestEffort: known.lowestEffort,
           thinks: known.thinks,
           json: jsonRefused ? (JSON_MODES[JSON_MODES.indexOf(json) + 1] ?? known.json) : known.json,
         };
@@ -224,9 +264,22 @@ export class OpenAICompatibleProvider extends BaseProvider {
     return undefined;
   }
 
-  /** The effort a call is sent with: the provider's own, or "none" with Thinking: Off. */
-  private effortFor(call: ChatCall): ReasoningEffort | "none" | undefined {
-    return this.reasoningEffort(call) ?? (this.thinking === "off" ? "none" : undefined);
+  /** The effort a call is sent with: the provider's own, or with Thinking: Off "none", or "low" for a model that must think. */
+  private effortFor(call: ChatCall, { lowestEffort }: Pick<Quirks, "lowestEffort">): ReasoningEffort | "none" | undefined {
+    return this.reasoningEffort(call) ?? (this.thinking === "off" ? (lowestEffort ? "low" : "none") : undefined);
+  }
+
+  /**
+   * What became of Thinking: Off with this model, as far as its calls so far showed, for Settings to say: "lowest"
+   * when it can't answer without thinking, "unsent" when the server took no instruction not to think.
+   */
+  protected override thinkingOutcome(model: string): ThinkingOutcome | undefined {
+    if (this.thinking !== "off") return undefined;
+    const known = quirks.get(`${this.baseURL} ${model}`);
+    if (!known) return undefined;
+    if (known.lowestEffort && !known.noEffort) return "lowest";
+    if (known.noEffort && known.noTemplateKwargs && known.noThinkingParam) return "unsent";
+    return undefined;
   }
 
   /** Tokens added once a model's thinking left its answer no room; none for a provider that makes room itself. */
@@ -236,9 +289,9 @@ export class OpenAICompatibleProvider extends BaseProvider {
 
   private async send(
     call: ChatCall,
-    { noTemperature, maxCompletionTokens, noEffort, noTemplateKwargs, noThinkingParam, thinks, json }: Quirks,
+    { noTemperature, maxCompletionTokens, noEffort, noTemplateKwargs, noThinkingParam, lowestEffort, thinks, json }: Quirks,
   ): Promise<ChatAnswer> {
-    const effort = noEffort ? undefined : this.effortFor(call);
+    const effort = noEffort ? undefined : this.effortFor(call, { lowestEffort });
     const off = this.thinking === "off";
     const maxTokens = call.maxTokens + (thinks ? this.thinkingRoom() : 0);
     // Without schema support, the schema goes into the instructions instead.
@@ -270,7 +323,11 @@ export class OpenAICompatibleProvider extends BaseProvider {
     const choice = completion.choices[0];
     // Mistral says `model_length` when the context ran out instead.
     const finish: string | undefined = choice?.finish_reason;
-    return { text: answerText(choice?.message?.content), cutOff: finish === "length" || finish === "model_length", thought: hasReasoning(completion) };
+    const text = answerText(choice?.message?.content);
+    const cutOff = finish === "length" || finish === "model_length";
+    // Nothing at all came back, and the room ran out: something the server doesn't show used it, which can only be
+    // thinking, as with Gemini, which doesn't report it.
+    return { text, cutOff, thought: hasReasoning(completion) || (cutOff && text === "") };
   }
 
   protected async fetchModels(signal: AbortSignal): Promise<string[]> {

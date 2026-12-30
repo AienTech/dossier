@@ -766,12 +766,18 @@ describe("an entry's skills and its place in its section (E36-6)", () => {
     // At the top there's no further up; the arrow stays focusable.
     expect(within(top).getByRole("button", { name: "Move “Northwind Logistics role” up" })).toHaveAttribute("aria-disabled", "true");
 
+    // The first move is still being saved: the page shows it meanwhile, and the next move starts from what's shown.
+    // (Once a save ends, the test's props, which nothing refreshes, would put the old order back.)
+    let saved!: (result: Awaited<ReturnType<typeof moveUnit>>) => void;
+    vi.mocked(moveUnit).mockImplementationOnce(() => new Promise((resolve) => (saved = resolve)));
     await user.click(within(top).getByRole("button", { name: "Move “Northwind Logistics role” down" }));
     expect(moveUnit).toHaveBeenLastCalledWith({ id: "app-1", document: "RESUME", unitId: `experience:${first.id}`, before: `experience:${third.id}` });
     expect(screen.getByText("“Northwind Logistics role” moved to position 2 of 3.")).toBeInTheDocument();
+    expect(roles()).toEqual([second, first, third].map((role) => `experience:${role.id}`));
 
     await user.click(within(screen.getByRole("group", { name: "Studio Brik role" })).getByRole("button", { name: "Move “Studio Brik role” up" }));
-    expect(moveUnit).toHaveBeenLastCalledWith({ id: "app-1", document: "RESUME", unitId: `experience:${third.id}`, before: `experience:${second.id}` });
+    expect(moveUnit).toHaveBeenLastCalledWith({ id: "app-1", document: "RESUME", unitId: `experience:${third.id}`, before: `experience:${first.id}` });
+    await act(async () => saved({ ok: true, data: { followed: null } }));
   });
 
   it("has a handle to drag an entry by, and neither arrows nor handle on a part that's alone in its section", () => {
@@ -1051,6 +1057,46 @@ describe("the composer (E8-5, E30-10)", () => {
     expect(question).toHaveAttribute("placeholder", "Ask for help getting ready…");
     await user.type(question, "What might they ask me?{Enter}");
     expect(sendMessage).toHaveBeenCalledWith({ id: "app-1", text: "What might they ask me?", viewing: "RESUME", target: null, mode: "ask" });
+  });
+
+  it("answers a form's question, on any tab, with a Copy for what goes into the form alone (public issue 153)", async () => {
+    const user = userEvent.setup();
+    const answers = [
+      { question: "Why us?", answer: "I design calm tools.\n\nI can start after [your notice period]." },
+      { question: "Your impact?", answer: "I cut errors by 40%.", unverified: ["40%"] },
+    ];
+    const { rerender } = render(<ApplicationView {...props} />);
+    await user.click(screen.getByRole("tab", { name: /Job posting/ }));
+    await user.click(within(composer()).getByRole("radio", { name: "Answer a form" }));
+    const box = screen.getByRole("textbox", { name: "Paste the form's questions" });
+    expect(within(composer()).getByRole("button", { name: "Answer the posting's questions" })).toBeInTheDocument();
+    await user.type(box, "Why us?{Enter}");
+    expect(sendMessage).toHaveBeenCalledWith({ id: "app-1", text: "Why us?", viewing: null, target: null, mode: "form" });
+
+    report({ id: "reply-1", type: "refine", status: "DONE", result: { messageId: "m9", edited: [] } });
+    rerender(<ApplicationView {...props} messages={[...props.messages, { id: "m9", role: "AI", text: "Fill in your notice period.", answers, targetUnit: null, opening: false, canUndo: false, undone: false, at: "2030-01-01T10:00:00.000Z" }]} />);
+    const list = within(log()).getByRole("list", { name: "Answers for the form" });
+    const [first, second] = within(list).getAllByRole("listitem");
+    expect(first).toHaveTextContent("11 words · 61 characters");
+    expect(within(first).getByText("[your notice period]").tagName).toBe("MARK");
+    expect(first).not.toHaveTextContent("Check this");
+    expect(second).toHaveTextContent("Check this: 40%.");
+
+    // Only the answer, without its question or the reply; the toast names what's left to fill in.
+    await user.click(within(first).getByRole("button", { name: "Copy the answer to “Why us?”" }));
+    expect(copyText).toHaveBeenLastCalledWith(answers[0].answer);
+    expect(toast).toHaveBeenLastCalledWith("Copied the answer. Fill in [your notice period] before you send it.");
+    await user.click(within(second).getByRole("button", { name: "Copy the answer to “Your impact?”" }));
+    expect(toast).toHaveBeenLastCalledWith("Copied the answer.");
+  });
+
+  it("says what's wrong with a message that's too long, and keeps it to shorten (public issue 153)", async () => {
+    const user = userEvent.setup();
+    vi.mocked(sendMessage).mockResolvedValueOnce({ ok: false, error: "Some details aren't valid. Check the highlighted fields.", fieldErrors: { text: ["That's too long for one message. Send it in parts."] } });
+    render(<ApplicationView {...props} />);
+    await user.type(input(), "A whole form{Enter}");
+    expect(toast).toHaveBeenLastCalledWith("That's too long for one message. Send it in parts.");
+    expect(input()).toHaveValue("A whole form");
   });
 
   it("sends with Enter and starts a new line with Shift+Enter", async () => {
@@ -1400,6 +1446,16 @@ describe("downloading PDFs (E8-8)", () => {
     expect(screen.getByRole("link", { name: "Download the tailored resume as a PDF" })).toHaveAttribute("href", "/api/pdf?doc=resume&application=app-1");
     await user.click(screen.getByRole("tab", { name: "Cover letter" }));
     expect(screen.getByRole("link", { name: "Download the cover letter as a PDF" })).toHaveAttribute("href", "/api/pdf?doc=letter&application=app-1");
+  });
+
+  it("offers Word beside the PDF on the document tabs, not elsewhere", async () => {
+    const user = userEvent.setup();
+    render(<ApplicationView {...props} />);
+    await user.click(screen.getByRole("button", { name: "More export options" }));
+    expect(screen.getByRole("menuitem", { name: /Word \(\.docx\)/ })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("tab", { name: /Job posting/ }));
+    expect(screen.queryByRole("button", { name: "More export options" })).not.toBeInTheDocument();
   });
 
   it("isn't offered without documents", () => {

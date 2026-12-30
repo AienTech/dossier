@@ -135,6 +135,8 @@ test("keeps the photo off resumes, and puts it on one application's", async ({ p
   // The menu stays open, so the switch can go back as easily.
   await toggle.click();
   await expect(resume.getByRole("img", { name: "Jane Doe" })).toBeVisible();
+  // It shows before it's saved, and a reload in between would drop the save.
+  await expect.poll(() => sql(`SELECT "showPhoto" FROM "Application" WHERE company = 'Ledgerly'`)).toContainEqual({ showPhoto: true });
   await page.keyboard.press("Escape");
   await page.reload();
   await expect(await photo()).toHaveAttribute("aria-checked", "true");

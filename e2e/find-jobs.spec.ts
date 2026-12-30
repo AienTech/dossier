@@ -305,6 +305,39 @@ test("leaves out an employer on the list in Settings: hidden in Positions, and n
   await expect(list).toContainText("Ledgerly");
 });
 
+test("leaves out a job site chosen from the ones postings are from, in Positions and in every search (public issue 187)", async ({ page }) => {
+  await page.goto("/jobs?q=designer%20sites&where=Rotterdam&country=nl");
+  await page.getByRole("search", { name: "Search postings" }).getByRole("button", { name: "Search" }).click();
+  await expect(page).toHaveURL(/\/jobs\?found=c/);
+  const list = page.getByRole("list", { name: "Postings" });
+  // Harbour Freight's is via Indeed, Ledgerly's via LinkedIn.
+  await expect(list).toContainText("Harbour Freight");
+
+  await page.goto("/settings?section=jobs");
+  const sites = page.getByRole("textbox", { name: "Leave out these job sites" });
+  await expect(sites).toHaveValue("");
+  await page.getByRole("button", { name: "Leave out Indeed", exact: true }).click();
+  await expect(sites).toHaveValue("Indeed");
+  await expect(page.getByText("All changes saved")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Leave out Indeed", exact: true })).toHaveCount(0);
+  try {
+    await page.goto("/jobs");
+    await expect(list).toContainText("Ledgerly");
+    await expect(list).not.toContainText("Harbour Freight");
+    await expect(page.getByText(/^\d+ left out by your job site list/)).toBeVisible();
+
+    await page.goto("/jobs?q=designer%20sites%20again&where=Rotterdam&country=nl");
+    await page.getByRole("search", { name: "Search postings" }).getByRole("button", { name: "Search" }).click();
+    await expect(page).toHaveURL(/\/jobs\?found=c/);
+    await expect(list).toContainText("Ledgerly");
+    await expect(list).not.toContainText("Harbour Freight");
+  } finally {
+    await sql(`DELETE FROM "Setting" WHERE key = 'excludedSites'`);
+  }
+  await page.goto("/jobs");
+  await expect(list).toContainText("Harbour Freight");
+});
+
 test("adds a position by hand, under Saved, and just tracks it from there (E40-2)", async ({ page }) => {
   await page.goto("/jobs");
   await page.getByRole("button", { name: "Add a position" }).click();

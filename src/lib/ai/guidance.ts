@@ -23,6 +23,7 @@ export const WRITING_TASKS = [
   "regenerate-unit",
   "refine-chat",
   "answer-question",
+  "answer-form",
   "write-message",
   "draft-reply",
   "prepare-interview",
@@ -74,6 +75,13 @@ export const GUIDANCE: Record<GuidanceKey, Default> = {
   "answer-question": {
     version: 1,
     text: `- Be brief: a few sentences, or a short list.`,
+  },
+  "answer-form": {
+    version: 1,
+    text: `- A question about motivation or experience: 60 to 200 words, unless there's a limit.
+- A question about a fact, such as a start date: one short sentence, or only the fact.
+- Lead with the answer, then one concrete example from the profile that shows it.
+- Plain and specific, the way a person writes in a form. No clichés, and nothing that would fit any other company.`,
   },
   "write-message": {
     version: 1,

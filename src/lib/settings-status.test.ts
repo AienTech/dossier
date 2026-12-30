@@ -37,6 +37,18 @@ describe("portalTrouble (E34-1)", () => {
     expect(portalTrouble("JSEARCH", runs)).toBeNull();
   });
 
+  it("counts only what came after a connection test that worked (public issue 199)", () => {
+    const failed = (days: number) => ({ at: daysAgo(days), portals: [answer("ADZUNA", "failed", "unavailable", "Adzuna didn't answer.")] });
+    const quota = [{ at: daysAgo(2), portals: [answer("JSEARCH", "skipped", "quota")] }];
+    expect(portalTrouble("ADZUNA", [failed(2), failed(3)], daysAgo(1))).toBeNull();
+    expect(portalTrouble("JSEARCH", quota, daysAgo(1))).toBeNull();
+    // One failure since isn't trouble yet; two are, since the first of them.
+    expect(portalTrouble("ADZUNA", [failed(0), failed(2), failed(3)], daysAgo(1))).toBeNull();
+    expect(portalTrouble("ADZUNA", [failed(0), failed(1), failed(3)], daysAgo(2))).toMatchObject({ kind: "failing", since: daysAgo(1) });
+    // A test from before the failures settles nothing.
+    expect(portalTrouble("ADZUNA", [failed(2), failed(3)], daysAgo(5))).toMatchObject({ kind: "failing", since: daysAgo(3) });
+  });
+
   it("finds one out of searches in its last search", () => {
     expect(portalTrouble("JSEARCH", [{ at: daysAgo(1), portals: [answer("JSEARCH", "skipped", "quota", "Out of searches until 1 Dec.")] }])).toEqual({ kind: "quota", since: daysAgo(1), message: "Out of searches until 1 Dec." });
     expect(portalTrouble("JSEARCH", [{ at: daysAgo(0), portals: [answer("JSEARCH", "done")] }, { at: daysAgo(1), portals: [answer("JSEARCH", "skipped", "quota")] }])).toBeNull();

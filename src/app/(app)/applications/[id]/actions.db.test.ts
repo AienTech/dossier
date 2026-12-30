@@ -815,6 +815,17 @@ describe("sendMessage (E8-5)", () => {
     expect((await messages()).map(({ role, text, targetUnit }) => [role, text, targetUnit])).toEqual([["USER", "What matters most?", null]]);
   });
 
+  it("starts answering a form's questions, long enough to paste them all at once (public issue 153)", async () => {
+    const text = "Why us? ".repeat(900).trim();
+    const result = await sendMessage({ id: "app-1", text, viewing: "RESUME", target: { document: "RESUME", unitId: "summary" }, mode: "form" });
+    const job = await prisma().job.findUniqueOrThrow({ where: { id: result.ok && result.data.jobId ? result.data.jobId : "" } });
+    expect(job.input).toMatchObject({ request: text, target: null, mode: "form" });
+    expect(await sendMessage({ id: "app-1", text: "x".repeat(8001), viewing: null, target: null, mode: "form" })).toMatchObject({
+      ok: false,
+      fieldErrors: { text: ["That's too long for one message. Send it in parts."] },
+    });
+  });
+
   it("waits for the reply that's on its way", async () => {
     await sendMessage({ id: "app-1", text: "Shorter", viewing: "RESUME", target: null });
     expect(await sendMessage({ id: "app-1", text: "Longer", viewing: "RESUME", target: null })).toEqual({

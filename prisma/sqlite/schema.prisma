@@ -63,8 +63,57 @@ model Profile {
   agentSearches   AgentSearch[]
   startups        Startup[]
   postingScores   PostingScore[]
+  publicPage      PublicPage?
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
+}
+
+/// Who can open a public page.
+enum PublicAccess {
+  /// Anyone with the link; search engines are asked not to list it.
+  LINK
+  /// Anyone, and search engines may list it.
+  SEARCH
+  /// Only through one of its private links.
+  PRIVATE
+}
+
+/// A profile's public page (1.17): what the user chose to show and how it
+/// looks (`draft`), and the copy visitors get (`published`), made by Publish.
+/// Visitors are never shown anything but that copy.
+model PublicPage {
+  id             String       @id @default(cuid())
+  profileId      String       @unique
+  profile        Profile      @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  /// The end of its address: /p/{slug}.
+  slug           String       @unique
+  access         PublicAccess @default(LINK)
+  /// The choices, read by src/lib/public-page/draft.ts.
+  draft          Json         @default("{}")
+  /// The copy, read by src/lib/public-page/copy.ts; null while the page is off.
+  published      Json?
+  /// The photo in that copy, on its own since it's large; null without one.
+  publishedPhoto String?
+  publishedAt    DateTime?
+  links          PublicLink[]
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+}
+
+/// A private link to a public page, such as one per employer. Revoking deletes it.
+model PublicLink {
+  id        String     @id @default(cuid())
+  pageId    String
+  page      PublicPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  /// Who it's for, as the user named it.
+  name      String
+  /// The last part of its address: /p/{slug}/{token}. Kept as it is, so the link can be copied again.
+  token     String     @unique
+  /// Null for a link that doesn't expire.
+  expiresAt DateTime?
+  createdAt DateTime   @default(now())
+
+  @@index([pageId])
 }
 
 /// The basics every profile shares (name, contact details, address, photo…),
@@ -820,6 +869,8 @@ model ChatMessage {
   targetUnit    String?
   /// Unit changes it made, with the previous text for Undo (editsSchema).
   edits         Json?
+  /// Answers for an application form's questions, each as it's pasted (formAnswersSchema; public issue 153).
+  answers       Json?
   undone        Boolean     @default(false)
   /// The letter's tone before this message changed it, for Undo; null when it didn't.
   previousTone  Tone?

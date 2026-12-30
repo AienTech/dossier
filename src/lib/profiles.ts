@@ -186,7 +186,8 @@ export async function scoreLevelsProblem(profiles: string | undefined, db: Db = 
  * settings, and every one of its rows, each with an id of its own and the
  * same creation time, which orders custom sections and breaks ties in sort.
  * Skills stay attached to the copied roles and projects; a custom section
- * keeps what it counts as.
+ * keeps what it counts as. Its public page (1.17) isn't copied: a copy
+ * starts with none, so nothing is public that wasn't published.
  */
 export async function copyProfile(fromId: string, name: string, db: PrismaClient = prisma): Promise<string> {
   return db.$transaction(async (tx) => {
@@ -301,8 +302,9 @@ export async function renameProfile(id: string, name: string, db: Db = prisma): 
 }
 
 /**
- * Deletes a profile with everything that's its own; the last one stays,
- * since there's always one. Applications keep their own documents.
+ * Deletes a profile with everything that's its own, its public page and
+ * private links too, which stop working; the last one stays, since there's
+ * always one. Applications keep their own documents.
  */
 export async function deleteProfile(id: string, db: PrismaClient = prisma): Promise<"deleted" | "last" | "gone"> {
   return db.$transaction(async (tx) => {

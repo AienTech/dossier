@@ -4,7 +4,7 @@ import { GUIDANCE, guidanceFor, markedOwn, withOwnGuidance, WRITING_TASKS } from
 
 describe("the guidance the user can change (E39-1)", () => {
   it("is for the ten prompts that write, and none of the five that read or judge", () => {
-    expect(WRITING_TASKS).toEqual(["tailor-resume", "write-cover-letter", "write-email", "regenerate-unit", "refine-chat", "answer-question", "write-message", "draft-reply", "prepare-interview", "daily-note"]);
+    expect(WRITING_TASKS).toEqual(["tailor-resume", "write-cover-letter", "write-email", "regenerate-unit", "refine-chat", "answer-question", "answer-form", "write-message", "draft-reply", "prepare-interview", "daily-note"]);
     for (const reading of ["extract-posting", "extract-profile", "classify-reply", "guess-levels", "score-posting"]) expect(GUIDANCE).not.toHaveProperty(reading);
   });
 
