@@ -62,7 +62,7 @@ describe("importExport (E10-6)", () => {
     await importExport(prisma(), file);
     expect(await snapshot()).toBe(before);
     expect(await prisma().documentVersion.count()).toBe(1);
-    expect(await prisma().theme.count({ where: { builtIn: true } })).toBe(16);
+    expect(await prisma().theme.count({ where: { builtIn: true } })).toBe(56);
     expect(await prisma().projectSkill.count()).toBe(3);
     expect(await prisma().fact.count()).toBe(3);
   });
@@ -107,7 +107,7 @@ describe("importExport (E10-6)", () => {
     await prisma().agentSearch.create({ data: { id: "go-search", name: "Go", query: { keywords: "Go", place: "", country: "nl", radiusKm: 50, remoteOnly: false, postedWithin: "any" }, profileId: "backend" } });
     await prisma().startup.create({ data: { id: "go-startup", source: "HN", externalId: "go", company: "Gopher", roles: [], emails: [], links: [], reasons: [], profileId: "backend" } });
     const file = await asFile();
-    expect(file.schemaVersion).toBe(18);
+    expect(file.schemaVersion).toBe(19);
     expect(file.profiles?.map((profile) => profile.name)).toEqual(["Senior Product Designer", "Backend"]);
     await prisma().profile.deleteMany({ where: { id: "backend" } });
 

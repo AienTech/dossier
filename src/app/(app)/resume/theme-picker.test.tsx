@@ -24,13 +24,19 @@ function renderPicker(activeId = "editorial") {
 }
 
 describe("ThemePicker", () => {
-  it("shows the sixteen built-in themes as buttons named after them, the active one in use (RES-2)", () => {
+  it("shows all fifty-six built-in themes and filters by collection (RES-2)", async () => {
     renderPicker();
     expect(screen.getByRole("button", { name: "Editorial theme, in use" })).toBeInTheDocument();
     for (const name of ["Classic", "Modern", "Minimal", "Technical", "Ledger", "Signal", "Studio", "Chronicle", "Folio", "Console", "Atlas", "Poster", "Halo", "Spine", "Sorbet"]) {
       expect(screen.getByRole("button", { name: `${name} theme` })).toBeInTheDocument();
     }
-    expect(screen.getAllByText("Jane Doe")).toHaveLength(16);
+    expect(screen.getAllByText("Jane Doe")).toHaveLength(BUILT_IN_THEMES.length);
+    await userEvent.click(screen.getByRole("button", { name: "AI & ATS-Safe (20)" }));
+    expect(screen.getAllByText("Jane Doe")).toHaveLength(20);
+    expect(screen.getByRole("button", { name: "Harvard Executive theme" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Stylus (20)" }));
+    expect(screen.getAllByText("Jane Doe")).toHaveLength(20);
+    expect(screen.getByRole("button", { name: "Signal Tech theme" })).toBeInTheDocument();
   });
 
   it("sketches a banner theme's name on its accent, in the color that reads on it", () => {

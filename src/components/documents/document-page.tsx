@@ -35,6 +35,7 @@ function themeStyle(theme: ResolvedTheme, paper: PaperSize): CSSProperties {
     "--sidebar-width": theme.sidebar.width,
     "--sidebar-gap": theme.sidebar.gap,
     ...(theme.banner && { "--on-accent": theme.onAccent }),
+    ...(theme.bannerBackground && { "--banner-bg": theme.bannerBackground }),
     ...(theme.highlight && { "--highlight": theme.highlight }),
     // Readable on colour (E35-7): a darker grey on a coloured page, a glow the name reads on, and panel titles that read on the panel.
     ...(theme.muted && { "--doc-muted": theme.muted }),

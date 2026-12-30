@@ -16,6 +16,13 @@ import {
   ThemeLayout,
 } from "@/generated/prisma/enums";
 
+import {
+  DEFAULT_PATTERN_BOTTOM,
+  DEFAULT_PATTERN_TOP,
+  isThemePattern,
+  resolvePatternLayers,
+} from "./theme-patterns";
+
 // Resume themes (RES-2…RES-4) and the page geometry every document shares.
 // The numbers come from the prototype (`H`, `D` and `FONTS` in
 // design/Dossier.dc.html) and are in page units: a page is 640 units wide, and
@@ -57,6 +64,13 @@ export type ThemeData = {
   scriptHeadline: boolean;
   /** The look depends on the layout, so a tailored resume keeps it (E35-10). */
   keepsLayout: boolean;
+  /** Optional decorative vector pattern slug; "" for none. */
+  pattern: string;
+  /** Whether the pattern draws in the theme's accent colour, or a quiet grey. */
+  patternAccent: boolean;
+  /** How far the pattern reaches from the top and foot of the sheet, in page units. */
+  patternTop: number;
+  patternBottom: number;
 };
 
 /** The longest word a theme's vertical ornament takes. */
@@ -81,10 +95,14 @@ export const THEME_STYLE_DEFAULTS = {
   quoteMark: false,
   scriptHeadline: false,
   keepsLayout: false,
+  pattern: "",
+  patternAccent: true,
+  patternTop: DEFAULT_PATTERN_TOP,
+  patternBottom: DEFAULT_PATTERN_BOTTOM,
 } satisfies Partial<ThemeData>;
 type StyleField = keyof typeof THEME_STYLE_DEFAULTS;
 
-/** The built-in themes, in the order the theme picker shows them (RES-2). */
+/** The built-in themes (16 original + 20 AI & ATS-Safe + 20 Stylus), in the order the theme picker shows them (RES-2). */
 export const BUILT_IN_THEMES: ThemeData[] = (
   [
     { id: "editorial", name: "Editorial", headFont: "NEWSREADER", bodyFont: "GEIST", accent: "#7a3b2e", layout: "SINGLE", align: "LEFT", headingStyle: "PLAIN", density: "REGULAR" },
@@ -104,6 +122,50 @@ export const BUILT_IN_THEMES: ThemeData[] = (
     { id: "halo", name: "Halo", headFont: "INTER", bodyFont: "MANROPE", accent: "#1d1c1a", layout: "SPLIT", align: "LEFT", headingStyle: "BOLD_RULE", density: "REGULAR", photoShape: "ARCH", photoPosition: "HEADER_END", photoSize: "LARGE", highlight: "#ffe04a", pageStyle: "TINT", nameStyle: "LARGE_CAPS", languageStyle: "TABLE", glow: true, scriptHeadline: true, keepsLayout: true },
     { id: "spine", name: "Spine", headFont: "JOST", bodyFont: "MANROPE", accent: "#2a43d1", layout: "COLUMNS", align: "LEFT", headingStyle: "WIDE", density: "REGULAR", photoShape: "PORTRAIT", photoPosition: "HEADER_START", photoSize: "LARGE", nameStyle: "LARGE_CAPS", languageStyle: "LINE", edgeBar: true, verticalWord: true, keepsLayout: true },
     { id: "sorbet", name: "Sorbet", headFont: "ARCHIVO_WIDE", bodyFont: "LORA", accent: "#a8326b", layout: "COLUMNS", align: "LEFT", headingStyle: "WIDE", density: "REGULAR", photoShape: "DISC", photoPosition: "HEADER_START", photoSize: "LARGE", highlight: "#f5b3cf", pageStyle: "FADE_ACROSS", nameStyle: "LARGE_CAPS", languageStyle: "DOTS", keepsLayout: true },
+
+    // ── Collection A: 20 AI, Engineering & ATS-Safe Professional/Modern ─────
+    { id: "ats-harvard", name: "Harvard Executive", headFont: "GARAMOND", bodyFont: "GARAMOND", accent: "#111827", layout: "SINGLE", align: "CENTER", headingStyle: "RULE", density: "COMPACT" },
+    { id: "ats-jakes-tech", name: "Jake's Technical", headFont: "INTER", bodyFont: "INTER", accent: "#0f172a", layout: "SINGLE", align: "CENTER", headingStyle: "BOLD_RULE", density: "COMPACT" },
+    { id: "ats-ai-research", name: "AI Research Lab", headFont: "SOURCE_SERIF", bodyFont: "INTER", accent: "#1e3a8a", layout: "SINGLE", align: "LEFT", headingStyle: "RULE", density: "REGULAR" },
+    { id: "ats-staff-principal", name: "Staff & Principal", headFont: "GEIST", bodyFont: "GEIST", accent: "#0f172a", layout: "SINGLE", align: "LEFT", headingStyle: "BAR", density: "COMPACT" },
+    { id: "ats-forward-deployed", name: "Forward Deployed", headFont: "SPACE_GROTESK", bodyFont: "PLEX_SANS", accent: "#0c4a6e", layout: "SINGLE", align: "LEFT", headingStyle: "CAPS", density: "REGULAR" },
+    { id: "ats-mckinsey", name: "Strategy Consulting", headFont: "LIBRE_CASLON", bodyFont: "WORK_SANS", accent: "#1b365d", layout: "SINGLE", align: "LEFT", headingStyle: "BOLD_RULE", density: "COMPACT" },
+    { id: "ats-linear-modern", name: "Linear Modern", headFont: "INTER", bodyFont: "INTER", accent: "#3730a3", layout: "SINGLE", align: "LEFT", headingStyle: "CAPS", density: "REGULAR" },
+    { id: "ats-swiss-grid", name: "Swiss International", headFont: "JOST", bodyFont: "INTER", accent: "#111827", layout: "SIDE_HEADINGS", align: "LEFT", headingStyle: "CAPS", density: "REGULAR" },
+    { id: "ats-platform-sys", name: "Platform Systems", headFont: "MANROPE", bodyFont: "PLEX_SANS", accent: "#1e293b", layout: "SINGLE", align: "LEFT", headingStyle: "BAND", density: "COMPACT" },
+    { id: "ats-mit-systems", name: "MIT Systems Mono", headFont: "JETBRAINS_MONO", bodyFont: "PLEX_SANS", accent: "#065f46", layout: "SINGLE", align: "LEFT", headingStyle: "RULE", density: "COMPACT" },
+    { id: "ats-eea-executive", name: "EEA Executive", headFont: "NEWSREADER", bodyFont: "MANROPE", accent: "#1a365d", layout: "SINGLE", align: "LEFT", headingStyle: "RULE", density: "REGULAR", dateStyle: "TIMELINE", languageStyle: "TABLE" },
+    { id: "ats-oxford-academic", name: "Oxford Academic", headFont: "GARAMOND", bodyFont: "SOURCE_SERIF", accent: "#7f1d1d", layout: "SINGLE", align: "LEFT", headingStyle: "RULE", density: "AIRY" },
+    { id: "ats-eng-director", name: "Engineering Director", headFont: "FRAUNCES", bodyFont: "INTER", accent: "#1e293b", layout: "SINGLE", align: "LEFT", headingStyle: "RULE", density: "REGULAR" },
+    { id: "ats-cloud-architect", name: "Cloud Native", headFont: "PLEX_SANS", bodyFont: "PLEX_SANS", accent: "#155e75", layout: "SIDE_HEADINGS", align: "LEFT", headingStyle: "BAR", density: "COMPACT" },
+    { id: "ats-quant-fintech", name: "Quant & FinTech", headFont: "LIBRE_CASLON", bodyFont: "PLEX_SANS", accent: "#0f172a", layout: "SINGLE", align: "CENTER", headingStyle: "CAPS", density: "COMPACT" },
+    { id: "ats-sovereign-clean", name: "Sovereign Minimal", headFont: "GEIST", bodyFont: "INTER", accent: "#27272a", layout: "SINGLE", align: "LEFT", headingStyle: "PLAIN", density: "REGULAR" },
+    { id: "ats-ml-infra", name: "ML & Data Infra", headFont: "PLEX_MONO", bodyFont: "INTER", accent: "#115e59", layout: "SINGLE", align: "LEFT", headingStyle: "BAR", density: "COMPACT" },
+    { id: "ats-ai-product", name: "AI Product Lead", headFont: "MANROPE", bodyFont: "MANROPE", accent: "#4338ca", layout: "SIDE_HEADINGS", align: "LEFT", headingStyle: "PLAIN", density: "REGULAR" },
+    { id: "ats-board-csuite", name: "Board & C-Suite", headFont: "PLAYFAIR", bodyFont: "LORA", accent: "#1e293b", layout: "SINGLE", align: "CENTER", headingStyle: "RULE", density: "AIRY" },
+    { id: "ats-modern-banner", name: "Modern ATS Banner", headFont: "WORK_SANS", bodyFont: "WORK_SANS", accent: "#1e3a8a", layout: "SINGLE", align: "LEFT", headingStyle: "BOLD_RULE", density: "REGULAR", headerStyle: "BANNER" },
+
+    // ── Collection B: 20 Stylus (Paired Top/Bottom Watermarks) ──────────────
+    { id: "stylus-modern-poly", name: "Rounded Lattice", headFont: "MANROPE", bodyFont: "INTER", accent: "#0f4c81", layout: "COLUMNS", align: "LEFT", headingStyle: "BAR", density: "REGULAR", headerStyle: "PLAIN", sidebarStyle: "PLAIN", languageStyle: "DOTS", photoShape: "ROUNDED", photoPosition: "HEADER_START", pattern: "lattice", patternAccent: true, keepsLayout: true },
+    { id: "stylus-tech-circuit", name: "Signal Tech", headFont: "SPACE_GROTESK", bodyFont: "PLEX_SANS", accent: "#0d4f4f", layout: "SPLIT", align: "LEFT", headingStyle: "CAPS", density: "REGULAR", headerStyle: "PLAIN", sidebarStyle: "TINTED", languageStyle: "DOTS", photoShape: "SQUARE", photoPosition: "SIDEBAR", pattern: "tech", patternAccent: true, keepsLayout: true },
+    { id: "stylus-exec-diagonal", name: "Diagonal Draft", headFont: "JOST", bodyFont: "INTER", accent: "#0f172a", layout: "SINGLE", align: "LEFT", headingStyle: "BOLD_RULE", density: "REGULAR", headerStyle: "PLAIN", sidebarStyle: "PLAIN", dateStyle: "TIMELINE", languageStyle: "TABLE", pattern: "diag", patternAccent: false },
+    { id: "stylus-dot-grid", name: "Halftone Fade", headFont: "INTER", bodyFont: "INTER", accent: "#1e3a8a", layout: "SPLIT", align: "LEFT", headingStyle: "BAR", density: "REGULAR", headerStyle: "PLAIN", sidebarStyle: "TINTED", languageStyle: "DOTS", photoShape: "ROUNDED", photoPosition: "SIDEBAR", pattern: "dots", patternAccent: true, keepsLayout: true },
+    { id: "stylus-chevron-pro", name: "Chevron Lines", headFont: "WORK_SANS", bodyFont: "WORK_SANS", accent: "#115e59", layout: "COLUMNS", align: "LEFT", headingStyle: "CAPS", density: "REGULAR", headerStyle: "PLAIN", sidebarStyle: "PLAIN", languageStyle: "DOTS", photoShape: "CIRCLE", photoPosition: "HEADER_START", pattern: "chev", patternAccent: true, keepsLayout: true },
+    { id: "stylus-blueprint", name: "Data Stems", headFont: "JETBRAINS_MONO", bodyFont: "INTER", accent: "#1e40af", layout: "SPLIT", align: "LEFT", headingStyle: "BAND", density: "REGULAR", headerStyle: "PLAIN", sidebarStyle: "TINTED", languageStyle: "TABLE", photoShape: "SQUARE", photoPosition: "SIDEBAR", pattern: "stems", patternAccent: true, keepsLayout: true },
+    { id: "stylus-hexagon-ai", name: "Honeycomb AI", headFont: "SPACE_GROTESK", bodyFont: "MANROPE", accent: "#3730a3", layout: "SPLIT", align: "LEFT", headingStyle: "CAPS", density: "REGULAR", headerStyle: "PLAIN", sidebarStyle: "TINTED", nameStyle: "LARGE", languageStyle: "DOTS", photoShape: "ROUNDED_PORTRAIT", photoPosition: "SIDEBAR", pattern: "hex", patternAccent: true, keepsLayout: true },
+    { id: "stylus-wave-hybrid", name: "Silk Waves", headFont: "MANROPE", bodyFont: "WORK_SANS", accent: "#0c4a6e", layout: "SINGLE", align: "LEFT", headingStyle: "BAR", density: "REGULAR", headerStyle: "PLAIN", sidebarStyle: "PLAIN", languageStyle: "DOTS", photoPosition: "HEADER_END", pattern: "waves", patternAccent: true },
+    { id: "stylus-cornerstone", name: "Bauhaus Corners", headFont: "FRAUNCES", bodyFont: "INTER", accent: "#7c2d12", layout: "SPLIT_END", align: "LEFT", headingStyle: "RULE", density: "REGULAR", headerStyle: "PLAIN", sidebarStyle: "TINTED", languageStyle: "LINE", photoShape: "ROUNDED", photoPosition: "SIDEBAR", pattern: "bauhaus", patternAccent: true, keepsLayout: true },
+    { id: "stylus-prism-split", name: "Low-Poly Mesh", headFont: "JOST", bodyFont: "MANROPE", accent: "#5b21b6", layout: "COLUMNS", align: "LEFT", headingStyle: "WIDE", density: "REGULAR", headerStyle: "PLAIN", sidebarStyle: "PLAIN", languageStyle: "DOTS", photoShape: "CIRCLE", photoPosition: "HEADER_START", pattern: "poly", patternAccent: true, keepsLayout: true },
+    { id: "stylus-topographic", name: "Topographic", headFont: "GEIST", bodyFont: "INTER", accent: "#1b4332", layout: "SPLIT", align: "LEFT", headingStyle: "CAPS", density: "REGULAR", headerStyle: "PLAIN", sidebarStyle: "TINTED", languageStyle: "DOTS", photoShape: "PORTRAIT", photoPosition: "SIDEBAR", pattern: "topo", patternAccent: true, keepsLayout: true },
+    { id: "stylus-double-ribbon", name: "Seigaiha Wave", headFont: "LIBRE_CASLON", bodyFont: "INTER", accent: "#881337", layout: "SINGLE", align: "LEFT", headingStyle: "BOLD_RULE", density: "REGULAR", headerStyle: "PLAIN", sidebarStyle: "PLAIN", languageStyle: "TABLE", pattern: "scallop", patternAccent: true },
+    { id: "stylus-sovereign-dark", name: "Constellation", headFont: "INTER", bodyFont: "MANROPE", accent: "#0f172a", layout: "SPLIT", align: "LEFT", headingStyle: "BOLD_RULE", density: "REGULAR", headerStyle: "PLAIN", sidebarStyle: "DARK", highlight: "#bae6fd", nameStyle: "LARGE_CAPS", languageStyle: "DOTS", photoShape: "ROUNDED", photoPosition: "SIDEBAR", pattern: "nodes", patternAccent: false, keepsLayout: true },
+    { id: "stylus-vanguard-tint", name: "Octagon Grid", headFont: "ARCHIVO_WIDE", bodyFont: "INTER", accent: "#1e293b", layout: "COLUMNS", align: "LEFT", headingStyle: "WIDE", density: "REGULAR", headerStyle: "PLAIN", sidebarStyle: "PLAIN", languageStyle: "LINE", photoShape: "PORTRAIT", photoPosition: "HEADER_START", pattern: "octa", patternAccent: true, keepsLayout: true },
+    { id: "stylus-classic-clean", name: "Orbit Arcs", headFont: "LORA", bodyFont: "INTER", accent: "#1b365d", layout: "SINGLE", align: "LEFT", headingStyle: "BAR", density: "REGULAR", headerStyle: "PLAIN", sidebarStyle: "PLAIN", dateStyle: "TIMELINE", languageStyle: "WORDS", pattern: "orbits", patternAccent: true },
+    { id: "stylus-nordic-split", name: "Molecular Mesh", headFont: "MANROPE", bodyFont: "MANROPE", accent: "#2c3e50", layout: "SPLIT", align: "LEFT", headingStyle: "CAPS", density: "AIRY", headerStyle: "PLAIN", sidebarStyle: "TINTED", languageStyle: "DOTS", photoShape: "CIRCLE", photoPosition: "SIDEBAR", pattern: "mesh", patternAccent: false, keepsLayout: true },
+    { id: "stylus-skill-hybrid", name: "Hex PCB", headFont: "WORK_SANS", bodyFont: "PLEX_SANS", accent: "#065f46", layout: "SPLIT_END", align: "LEFT", headingStyle: "BAND", density: "COMPACT", headerStyle: "BANNER", sidebarStyle: "TINTED", languageStyle: "DOTS", photoShape: "ROUNDED", photoPosition: "SIDEBAR", pattern: "pcb", patternAccent: true, keepsLayout: true },
+    { id: "stylus-senior-mgmt", name: "Diamond Mosaic", headFont: "NEWSREADER", bodyFont: "GEIST", accent: "#0f172a", layout: "COLUMNS", align: "LEFT", headingStyle: "RULE", density: "REGULAR", headerStyle: "BANNER", sidebarStyle: "PLAIN", languageStyle: "TABLE", photoShape: "PORTRAIT", photoPosition: "HEADER_END", pattern: "mosaic", patternAccent: true, keepsLayout: true },
+    { id: "stylus-creative-arch", name: "Floating Rings", headFont: "PLAYFAIR", bodyFont: "WORK_SANS", accent: "#831843", layout: "SPLIT", align: "LEFT", headingStyle: "WIDE", density: "REGULAR", headerStyle: "PLAIN", sidebarStyle: "TINTED", nameStyle: "LARGE", languageStyle: "DOTS", photoShape: "ARCH", photoPosition: "SIDEBAR", pattern: "rings", patternAccent: true, keepsLayout: true },
+    { id: "stylus-modern-clean", name: "Tri Scatter", headFont: "GEIST", bodyFont: "GEIST", accent: "#0f4c81", layout: "SIDE_HEADINGS", align: "LEFT", headingStyle: "BAR", density: "REGULAR", headerStyle: "PLAIN", sidebarStyle: "PLAIN", languageStyle: "LINE", pattern: "tri", patternAccent: false },
   ] satisfies (Omit<ThemeData, "builtIn" | StyleField> & Partial<Pick<ThemeData, StyleField>>)[]
 ).map((theme) => ({ ...THEME_STYLE_DEFAULTS, ...theme, builtIn: true }));
 
@@ -513,7 +575,12 @@ function documentFamily(font: ThemeFont): string {
  * own, e.g. a tailored resume in a single column (E5-1 decision); `fit` is
  * how far the density is squeezed to fit one page (public issue 69).
  */
-export function resolveTheme(theme: ThemeData, layout: ThemeLayout = theme.layout, fit = 0) {
+export function resolveTheme(
+  theme: ThemeData,
+  layout: ThemeLayout = theme.layout,
+  fit = 0,
+  options?: { preview?: boolean },
+) {
   const split = hasSidebar(layout);
   const columns = layout === ThemeLayout.COLUMNS;
   const serifHeading = THEME_FONTS[theme.headFont].serif;
@@ -521,6 +588,20 @@ export function resolveTheme(theme: ThemeData, layout: ThemeLayout = theme.layou
   const highlight = /^#[0-9a-f]{6}$/i.test(theme.highlight) ? theme.highlight.toLowerCase() : null;
   const page = highlight ? theme.pageStyle : PageStyle.WHITE;
   const density = squeeze(DENSITIES[theme.density], fit);
+  const banner = theme.headerStyle === HeaderStyle.BANNER;
+  const onAccent = contrastRatio(theme.accent, "#ffffff") >= contrastRatio(theme.accent, INK) ? "#ffffff" : INK;
+  const baseSheet = sheetBackground(page, highlight);
+  const patternLayers = resolvePatternLayers({
+    pattern: isThemePattern(theme.pattern) ? theme.pattern : null,
+    useAccent: theme.patternAccent,
+    top: theme.patternTop,
+    bottom: theme.patternBottom,
+    accent: theme.accent,
+    onAccent,
+    banner,
+    baseSheetBackground: baseSheet,
+    preview: options?.preview ?? false,
+  });
   return {
     /** A sidebar layout, the sidebar on either side. */
     split,
@@ -535,13 +616,15 @@ export function resolveTheme(theme: ThemeData, layout: ThemeLayout = theme.layou
     page,
     /**
      * Whether the theme paints outside the text's own area: a page colour,
-     * an edge bar, a vertical word in the margin or a glow from the corner.
-     * Such a document prints without page margins, with its padding repeated
-     * on every page (printCss, E35-1).
+     * a sheet pattern, an edge bar, a vertical word in the margin or a glow
+     * from the corner. Such a document prints without page margins, with its
+     * padding repeated on every page (printCss, E35-1).
      */
-    bleed: page !== PageStyle.WHITE || theme.edgeBar || theme.verticalWord || (theme.glow && highlight !== null),
+    bleed: page !== PageStyle.WHITE || patternLayers.bleed || theme.edgeBar || theme.verticalWord || (theme.glow && highlight !== null),
     /** The sheet's background as CSS, drawn on every page; null for white. */
-    sheetBackground: sheetBackground(page, highlight),
+    sheetBackground: patternLayers.sheetBackground,
+    /** Faint pattern overlay for banner headers; null falls back to solid `--accent`. */
+    bannerBackground: patternLayers.bannerBackground,
     /** The grey of dates and notes: darker on a coloured page, so it stays readable (E35-7). */
     muted: page === PageStyle.WHITE ? null : MUTED_ON_COLOUR,
     /** The glow's colour at its centre: the highlight, lightened when the name wouldn't read on it. */
@@ -564,7 +647,7 @@ export function resolveTheme(theme: ThemeData, layout: ThemeLayout = theme.layou
     sideHeadings: layout === ThemeLayout.SIDE_HEADINGS,
     // Sidebar layouts always align the header left.
     centered: !split && theme.align === ThemeAlign.CENTER,
-    banner: theme.headerStyle === HeaderStyle.BANNER,
+    banner,
     timeline: theme.dateStyle === DateStyle.TIMELINE,
     photo: {
       shape: theme.photoShape,
@@ -576,7 +659,7 @@ export function resolveTheme(theme: ThemeData, layout: ThemeLayout = theme.layou
     bodyFamily: documentFamily(theme.bodyFont),
     accent: theme.accent,
     /** Text on the accent, e.g. in a banner: white, or ink when that reads better. */
-    onAccent: contrastRatio(theme.accent, "#ffffff") >= contrastRatio(theme.accent, INK) ? "#ffffff" : INK,
+    onAccent,
     heading: HEADING_STYLES[theme.headingStyle],
     density,
     name: serifHeading ? { size: 30, weight: 500 } : { size: 25, weight: 600 },

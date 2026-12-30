@@ -13,10 +13,18 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { themeCollection, type ThemeCollection } from "@/lib/theme-patterns";
+
+const COLLECTION_LABELS: Record<ThemeCollection, string> = {
+  original: "Built-in",
+  ats: "AI & ATS-Safe",
+  stylus: "Stylus",
+  custom: "Your themes",
+};
 
 /**
  * "Editorial theme ▾" above the Resume and Cover letter tabs' preview (#226,
- * public issue 10): every theme, built-ins first, with the base theme marked.
+ * public issue 10): every theme grouped by collection, with the base theme marked.
  * Picking one gives the application's resume and cover letter that theme.
  * On the resume, its switches follow (E30-9): the sidebar layout and the photo.
  */
@@ -47,17 +55,26 @@ export function ThemeMenu({
       <DropdownMenuContent align="start" className="max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto">
         <DropdownMenuLabel>Theme for this resume and cover letter</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={current.id} onValueChange={(id) => id !== current.id && onChange(id)}>
-          {themes.map((theme, index) => (
-            <Fragment key={theme.id}>
-              {/* Your own themes come after the built-ins, as on the Base resume screen. */}
-              {index > 0 && !theme.builtIn && themes[index - 1].builtIn && <DropdownMenuSeparator />}
-              <DropdownMenuRadioItem value={theme.id}>
-                {theme.name}
-                {/* The space only keeps the item's name readable: "Modern base theme". */}
-                {theme.id === baseThemeId && <> <span className="text-meta text-muted">base theme</span></>}
-              </DropdownMenuRadioItem>
-            </Fragment>
-          ))}
+          {themes.map((theme, index) => {
+            const group = themeCollection(theme);
+            const prevGroup = index > 0 ? themeCollection(themes[index - 1]) : null;
+            const startsGroup = prevGroup !== group;
+            return (
+              <Fragment key={theme.id}>
+                {startsGroup && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel className="py-1 text-xs text-muted">{COLLECTION_LABELS[group]}</DropdownMenuLabel>
+                  </>
+                )}
+                <DropdownMenuRadioItem value={theme.id}>
+                  {theme.name}
+                  {/* The space only keeps the item's name readable: "Modern base theme". */}
+                  {theme.id === baseThemeId && <> <span className="text-meta text-muted">base theme</span></>}
+                </DropdownMenuRadioItem>
+              </Fragment>
+            );
+          })}
         </DropdownMenuRadioGroup>
         {options.length > 0 && <DropdownMenuSeparator />}
         {options.map((option) => (
