@@ -72,6 +72,10 @@ describe("htmlToMarkdown", () => {
     );
   });
 
+  it("moves trailing non-breaking spaces outside bold and italic markers", () => {
+    expect(htmlToMarkdown("<p><b>Label&nbsp;</b>Value and <em>note&nbsp;</em>here.</p>")).toBe("**Label** Value and *note* here.");
+  });
+
   it("keeps plain text untouched aside from tidy whitespace", () => {
     expect(htmlToMarkdown("Line one\n\n\nLine two  with spaces")).toBe("Line one\n\nLine two with spaces");
     expect(htmlToMarkdown("")).toBe("");
