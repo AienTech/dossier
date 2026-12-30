@@ -24,7 +24,7 @@ export function statusesIn(group: "all" | "active" | "closed"): ApplicationStatu
 export type StatusParam = ApplicationStatus | "closed";
 
 /** A `status=` value, or null when it's missing or unknown. */
-export function parseStatusParam(value: string | undefined): StatusParam | null {
+function parseStatusParam(value: string | undefined): StatusParam | null {
   const wanted = value?.toUpperCase();
   if (wanted === "CLOSED") return "closed";
   return STATUSES.find((status) => status.value === wanted)?.value ?? null;
