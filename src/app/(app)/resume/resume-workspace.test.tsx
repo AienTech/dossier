@@ -252,6 +252,18 @@ describe("ResumeWorkspace", () => {
     expect(toast).toHaveBeenCalledWith("Something went wrong.");
     expect(screen.getByLabelText("Theme name")).toHaveValue("My theme");
   });
+
+  it("scrolls the side panel back to the top when opening Customize or Sections", async () => {
+    render(<ResumeWorkspace {...props} />);
+    const panel = screen.getByRole("complementary", { name: "Theme and sections" });
+    panel.scrollTop = 240;
+    await userEvent.click(screen.getByRole("tab", { name: "Customize" }));
+    expect(panel.scrollTop).toBe(0);
+    expect(panel.className).toMatch(/overflow-y-auto/);
+    panel.scrollTop = 180;
+    await userEvent.click(screen.getByRole("tab", { name: "Sections" }));
+    expect(panel.scrollTop).toBe(0);
+  });
 });
 
 describe("managing themes (E5-7)", () => {

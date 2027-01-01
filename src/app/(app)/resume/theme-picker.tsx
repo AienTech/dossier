@@ -188,7 +188,7 @@ function ThemeThumbnail({
       type="button"
       data-in-use={active || undefined}
       onClick={onSelect}
-      className="group flex flex-col gap-2 text-left"
+      className="group relative flex flex-col gap-2 text-left"
     >
       <span
         aria-hidden
