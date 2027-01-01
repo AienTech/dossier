@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { countPages, DocumentPreview, sheetPaint } from "./document-preview";
@@ -134,5 +135,77 @@ describe("DocumentPreview", () => {
     expect(ends.map((end) => end.dataset.page)).toEqual(["2", "3"]);
     // Each page holds 805 units below its 50 units of padding.
     expect(ends[0].style.top).toMatch(/855/);
+  });
+
+  it("defaults to 100% when defaultZoom is omitted", () => {
+    window.localStorage.clear();
+    render(
+      <DocumentPreview zoomControls label="Editorial" meta={(pages) => `A4 · ${pages} page`}>
+        <article aria-label="Resume" ref={laidOut(905.14)} />
+      </DocumentPreview>,
+    );
+    expect(screen.getByRole("button", { name: "Fit width" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: /reset zoom to 100%/i })).toHaveTextContent(/^100%/);
+  });
+
+  it("supports defaultZoom='fit-width', switches to Fit height, steps zoom, resets, and persists in localStorage", async () => {
+    window.localStorage.clear();
+    const user = userEvent.setup();
+    vi.spyOn(CSS, "supports").mockReturnValue(true);
+
+    const { container } = render(
+      <DocumentPreview zoomControls defaultZoom="fit-width" label="Editorial" meta={(pages) => `A4 · ${pages} page`}>
+        <article aria-label="Resume" ref={laidOut(905.14)} />
+      </DocumentPreview>,
+    );
+
+    const viewport = container.querySelector<HTMLElement>("[data-preview-viewport]");
+    expect(viewport).not.toBeNull();
+    Object.defineProperty(viewport!, "clientWidth", { value: 1026, configurable: true });
+    Object.defineProperty(viewport!, "clientHeight", { value: 780, configurable: true });
+    viewport!.style.paddingLeft = "32px";
+    viewport!.style.paddingRight = "32px";
+    viewport!.style.paddingTop = "24px";
+    viewport!.style.paddingBottom = "24px";
+    viewport!.style.overflowY = "auto";
+
+    // Trigger ResizeObserver / state flush via Fit width click after mocking geometry.
+    const fitWidth = screen.getByRole("button", { name: "Fit width" });
+    const fitHeight = screen.getByRole("button", { name: "Fit height" });
+    expect(fitWidth).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(fitHeight);
+    expect(fitHeight).toHaveAttribute("aria-pressed", "true");
+    expect(window.localStorage.getItem("dossier.previewZoom")).toBe("fit-height");
+    const stage = viewport!.firstElementChild as HTMLElement;
+    const fitHeightU = parseFloat(stage.style.getPropertyValue("--u"));
+    expect(fitHeightU).toBeCloseTo((780 - 48 - 2) / 905.14, 2);
+
+    await user.click(fitWidth);
+    expect(fitWidth).toHaveAttribute("aria-pressed", "true");
+    expect(window.localStorage.getItem("dossier.previewZoom")).toBe("fit-width");
+    const fitWidthU = parseFloat(stage.style.getPropertyValue("--u"));
+    expect(fitWidthU).toBeCloseTo((1026 - 64 - 2) / 640, 2);
+
+    await user.click(screen.getByRole("button", { name: /reset zoom to 100%/i }));
+    expect(window.localStorage.getItem("dossier.previewZoom")).toBe("default");
+    expect(screen.getByRole("button", { name: /reset zoom to 100%/i })).toHaveTextContent(/^100%/);
+
+    await user.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(screen.getByRole("button", { name: /reset zoom to 100%/i })).toHaveTextContent(/^110%/);
+    expect(window.localStorage.getItem("dossier.previewZoom")).toBe("110");
+
+    await user.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(screen.getByRole("button", { name: /reset zoom to 100%/i })).toHaveTextContent(/^100%/);
+    expect(window.localStorage.getItem("dossier.previewZoom")).toBe("100");
+
+    // Remounting restores the persisted zoom preference.
+    window.localStorage.setItem("dossier.previewZoom", "150");
+    render(
+      <DocumentPreview zoomControls label="Classic" meta={(pages) => `A4 · ${pages} page`}>
+        <article aria-label="Resume 2" ref={laidOut(905.14)} />
+      </DocumentPreview>,
+    );
+    expect(screen.getAllByRole("button", { name: /reset zoom to 100%/i })[1]).toHaveTextContent(/^150%/);
   });
 });

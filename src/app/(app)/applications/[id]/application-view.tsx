@@ -1531,6 +1531,7 @@ export function ApplicationView({
         <TabsContent value="resume" className="flex min-h-0 min-w-0 flex-[999_1_480px]">
           {resume && resumeTheme && resumeUnits ? (
             <DocumentPreview
+              zoomControls
               maxWidth={820}
               meta={pdfButton("resume")}
               notice={writingStrip || (resume.trimmed?.length ? <TrimmedNotice items={resume.trimmed} onPutBack={putBack} /> : undefined)}
@@ -1595,6 +1596,7 @@ export function ApplicationView({
         <TabsContent value="letter" className="flex min-h-0 min-w-0 flex-[999_1_480px]">
           {letter && letterTheme && letterUnits ? (
             <DocumentPreview
+              zoomControls
               maxWidth={820}
               label={
                 <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
