@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent } from "react";
 
+import { CompanyIcon } from "@/components/company-icon";
 import { FilterChip, FilterChips, listingList, listingPreview, ListingRow, listingScreen, listingSplit, ListingTabs, PreviewBody, PreviewCard, PreviewFacts, PreviewHeader, PreviewReasons, RowTag, SourceBar } from "@/components/listing";
 import { PageHeader } from "@/components/page-header";
 import { ScoreMenu } from "@/components/score-menu";
@@ -194,6 +195,7 @@ export function StartupsScreen({ filter, list, lastRefresh, refreshJobId, city, 
                           selected={startup.id === selected?.id}
                           dimmed={startup.status === "DISMISSED"}
                           onClick={() => setSelectedId(startup.id)}
+                          lead={<CompanyIcon company={startup.company} url={startup.website || startup.links[0]?.url} size="md" />}
                           title={startup.roles[0] || startup.company}
                           tag={<StatusTag startup={startup} />}
                           sub={[startup.roles[0] ? startup.company : "", startup.stage, startup.location || (startup.remote ? "Remote" : "")].filter(Boolean).join(" · ")}
@@ -362,7 +364,12 @@ function StartupPreview({
         id={headingId}
         kicker={kicker}
         title={startup.roles[0] || startup.company}
-        sub={[startup.roles[0] ? startup.company : "", startup.stage, startup.location, startup.remote && !/remote/i.test(startup.location) ? "Remote" : ""].filter(Boolean).join(" · ")}
+        sub={
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            {startup.company && <CompanyIcon company={startup.company} url={page} size="sm" />}
+            <span>{[startup.roles[0] ? startup.company : "", startup.stage, startup.location, startup.remote && !/remote/i.test(startup.location) ? "Remote" : ""].filter(Boolean).join(" · ")}</span>
+          </span>
+        }
         actions={
           <>
             {startup.applicationId ? (
