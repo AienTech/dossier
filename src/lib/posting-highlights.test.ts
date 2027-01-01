@@ -32,4 +32,9 @@ describe("postingHighlights (E31-3)", () => {
   it("leaves out a requirement worded otherwise, and doesn't mark one place twice", () => {
     expect(marked(POSTING, ["Knows payments", "Experience with Kubernetes", "Kubernetes"])).toEqual([[1, "Experience with Kubernetes"]]);
   });
+
+  it("matches across ATX headings, inline code, and Markdown links", () => {
+    const md = "## Requirements\n- Experience with `Python` and [Kubernetes](https://k8s.io)";
+    expect(marked(md, ["Experience with Python and Kubernetes"])).toEqual([[0, "Experience with `Python` and [Kubernetes](https://k8s.io)"]]);
+  });
 });

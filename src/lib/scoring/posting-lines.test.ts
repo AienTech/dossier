@@ -69,4 +69,22 @@ describe("postingLines (#274)", () => {
     expect(postingLines("")).toEqual([]);
     expect(postingLines("\n \n")).toEqual([]);
   });
+
+  it("skips ATX Markdown headings and anti-persona sections while unwrapping links and inline code", () => {
+    const text = [
+      "## Requirements",
+      "- Build services in `TypeScript` with [PostgreSQL](https://postgresql.org)",
+      "",
+      "### You should not apply if:",
+      "- Your primary mode of communicating best practices to engineers is live meetings.",
+      "- You hate SQL.",
+      "",
+      "## Engineering Culture",
+      "Written communication comes first.",
+    ].join("\n");
+    expect(postingLines(text)).toEqual([
+      "Build services in TypeScript with PostgreSQL",
+      "Written communication comes first.",
+    ]);
+  });
 });

@@ -11,15 +11,22 @@ const MAX_LENGTH = 300;
 const WRAP_WIDTH = 60;
 
 const BULLET = /^(?:[-*•·▪◦●‣–—✓✔→]|\d{1,2}[.)])\s+/u;
+const HEADING = /^#{1,6}\s+/;
+const ANTI_HEADING =
+  /^#{0,6}\s*(?:you should not apply if|do not apply if|this (?:role|job) is(?:n['’]t| not) (?:for you|a good fit) if|you won['’]t enjoy this role if|who should not apply)\s*:?\s*$/i;
 const INVISIBLE = /[\u200B-\u200D\u2060\uFEFF\u00AD]/g;
 const ENDS_SENTENCE = /[.!?:;]["'”’)]*$/u;
 const SENTENCE_BREAK = /(?<=[.!?])\s+(?=[\p{Lu}\d"“])/u;
 
 type Item = { text: string; bullet: boolean };
 
-/** Markdown emphasis and the dashes some sources put around bold text ("-Ihre Aufgaben:-"). */
+/** Markdown emphasis, inline code, links, and the dashes some sources put around bold text ("-Ihre Aufgaben:-"). */
 function clean(text: string): string {
-  let line = text.replace(/\*\*|__/g, "").replace(/\s+/g, " ").trim();
+  let line = text
+    .replace(/\[([^\]]+)\]\(https?:\/\/[^\s)]+\)/gi, "$1")
+    .replace(/\*\*|__|`/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
   if (/^-\S/.test(line) && /\S-$/.test(line)) line = line.slice(1, -1).trim();
   return line;
 }
@@ -34,13 +41,39 @@ function shorten(line: string): string {
 /** The posting's bullets and paragraphs, each wrapped line joined to the one it continues. */
 function items(text: string): Item[] {
   const found: Item[] = [];
+  let inAntiSection = false;
   for (const block of text.replace(INVISIBLE, "").replace(/\r\n?/g, "\n").split(/\n\s*\n/)) {
     let current: Item | null = null;
     let previousLength = 0;
+    let blockSawBullet = false;
     for (const raw of block.split("\n")) {
       const line = raw.trim();
       if (!line) continue;
+      const isHeading = HEADING.test(line);
+      const headingText = clean(line.replace(HEADING, ""));
+      if (ANTI_HEADING.test(headingText)) {
+        inAntiSection = true;
+        current = null;
+        previousLength = 0;
+        continue;
+      }
+      if (isHeading) {
+        inAntiSection = false;
+        current = null;
+        previousLength = 0;
+        continue;
+      }
       const bullet = BULLET.test(line);
+      if (inAntiSection) {
+        if (bullet) {
+          blockSawBullet = true;
+          continue;
+        }
+        // Wrapped continuation line inside a bullet list belonging to the anti-persona section.
+        if (blockSawBullet) continue;
+        // A fresh non-bullet paragraph ends the anti-persona list.
+        inAntiSection = false;
+      }
       const body = line.replace(BULLET, "");
       const continues = current && !bullet && !ENDS_SENTENCE.test(current.text) && (/^\p{Ll}/u.test(body) || previousLength >= WRAP_WIDTH);
       if (current && continues) current.text += ` ${body}`;

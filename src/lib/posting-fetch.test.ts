@@ -42,7 +42,7 @@ describe("postingFromHtml (E7-8)", () => {
       [
         "Ledgerly: Senior Product Designer, Payments",
         "Amsterdam, Netherlands · full time · EUR 75000–90000 per year · Apply by 2026-10-15",
-        `${DESCRIPTION.trim()}\n- 5+ years of product design\n- Strong Figma skills`,
+        `${DESCRIPTION.trim()}\n\n- 5+ years of product design\n- Strong Figma skills`,
       ].join("\n\n"),
     );
   });
@@ -50,7 +50,7 @@ describe("postingFromHtml (E7-8)", () => {
   it("falls back to the page's main text, without menus and scripts", () => {
     const html = `<html><body><nav>Jobs · About</nav><main><h1>Product Designer</h1><p>${DESCRIPTION}</p>
       <ul><li>Figma</li><li>User research</li></ul><script>track()</script></main><footer>© Acme</footer></body></html>`;
-    expect(postingFromHtml(html)).toEqual({ source: "page", text: `Product Designer\n${DESCRIPTION.trim()}\n- Figma\n- User research`, doubtful: false });
+    expect(postingFromHtml(html)).toEqual({ source: "page", text: `## Product Designer\n\n${DESCRIPTION.trim()}\n\n- Figma\n- User research`, doubtful: false });
   });
 
   it("gives up on a page with hardly any text", () => {
