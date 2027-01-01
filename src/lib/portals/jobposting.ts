@@ -63,6 +63,6 @@ export const JOBPOSTING_SPEC: PostingSpec = {
   },
   postedAt: { path: "datePosted", as: "iso" },
   url: { first: [{ path: "url", link: true }, { path: "sameAs", link: true }] },
-  description: { path: "description", clean: "html" },
+  description: { path: "description", clean: "htmlMarkdown" },
   complete: "description",
 };

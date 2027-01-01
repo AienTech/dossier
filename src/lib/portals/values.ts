@@ -1,3 +1,4 @@
+import { htmlToMarkdown } from "@/lib/html-to-markdown";
 import { countryName } from "@/lib/job-search/countries";
 import { safeLink } from "@/lib/job-search/search";
 import { fromMarkdown, plainText } from "@/lib/job-search/text";
@@ -126,6 +127,7 @@ function shaped(input: Value, spec: Exclude<ValueSpec, string>, { tables }: Read
   if (typeof value === "string") {
     if (spec.clean === "html") value = plainText(value);
     else if (spec.clean === "htmlText") value = htmlToText(/^\s*&lt;/.test(value) ? decodeEntities(value) : value);
+    else if (spec.clean === "htmlMarkdown") value = htmlToMarkdown(value);
     else if (spec.clean === "markdown") value = fromMarkdown(value);
     if (spec.split) value = value.split(spec.split)[0];
     if (spec.squash) value = value.replace(/\s+/g, " ").trim();

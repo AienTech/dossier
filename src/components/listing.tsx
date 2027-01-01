@@ -4,6 +4,7 @@ import { ListFilter } from "lucide-react";
 import Link from "next/link";
 import { type ComponentProps, type ReactNode } from "react";
 
+import { PostingMarkdown } from "@/components/posting-markdown";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/cn";
 
@@ -292,7 +293,10 @@ export function PreviewReasons({ reasons }: { reasons: readonly { text: string; 
   );
 }
 
-/** The posting's own text, in serif. */
+/** The posting's own text, in serif, rendered from safe Markdown. */
 export function PreviewBody({ children }: { children: ReactNode }) {
+  if (typeof children === "string") {
+    return <PostingMarkdown text={children} serif className="max-w-[760px]" />;
+  }
   return <div className="max-w-[760px] font-serif text-[17px] leading-[1.65] whitespace-pre-line text-ink">{children}</div>;
 }

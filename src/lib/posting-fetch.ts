@@ -6,6 +6,7 @@ import https from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import zlib from "node:zlib";
 
+import { htmlToMarkdown } from "@/lib/html-to-markdown";
 import { parse, type HTMLElement, type Node } from "node-html-parser";
 
 import { appVersion } from "@/lib/version";
@@ -262,10 +263,11 @@ export function postingFromHtml(html: string): { text: string; source: "structur
   }
   for (const banner of root.querySelectorAll("*").filter(isConsent)) banner.remove();
   const main = root.querySelector("main") ?? root.querySelector("article") ?? root.querySelector('[role="main"]') ?? root.querySelector("body") ?? root;
-  const text = textOf(main);
-  if (text.length < MIN_CHARACTERS) return null;
+  const plain = textOf(main);
+  if (plain.length < MIN_CHARACTERS) return null;
   const links = main.querySelectorAll("a").reduce((sum, link) => sum + link.text.replace(/\s+/g, " ").trim().length, 0);
-  return { text, source: "page", doubtful: links / text.length > MAX_LINK_SHARE };
+  const text = htmlToMarkdown(main.innerHTML) || plain;
+  return { text, source: "page", doubtful: links / plain.length > MAX_LINK_SHARE };
 }
 
 function parseJson(text: string): unknown {
@@ -331,11 +333,9 @@ function salaryOf(value: unknown): string {
   return [str(salary.currency), range, unit && `per ${unit}`].filter(Boolean).join(" ");
 }
 
-/** Text from HTML, including HTML that arrives escaped (&lt;p&gt;), as in many JSON-LD descriptions. */
+/** Markdown from HTML, including HTML that arrives escaped (&lt;p&gt;), as in many JSON-LD descriptions. */
 function htmlText(html: string): string {
-  let text = textOf(parse(html));
-  if (/<\/?(p|li|ul|br|div|strong)\b/i.test(text)) text = textOf(parse(text));
-  return text;
+  return htmlToMarkdown(html);
 }
 
 const BLOCK = new Set(["p", "div", "section", "article", "main", "ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "table", "br", "hr", "dl", "dt", "dd", "blockquote", "pre"]);

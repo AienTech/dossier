@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useId } from "react";
 
 import { FactList } from "@/components/fact-list";
+import { PostingMarkdown } from "@/components/posting-markdown";
 import type { FactItem } from "@/lib/profile";
 
 import { sectionHref } from "../../profile/sections";
@@ -96,7 +97,7 @@ export function PostingTab({
         <div className="flex flex-col gap-2.5">
           <h2 className="text-[15px] font-medium">Original posting</h2>
           {posting.text.trim() ? (
-            <p className="text-sm leading-[1.65] whitespace-pre-wrap text-document">{posting.text}</p>
+            <PostingMarkdown text={posting.text} className="text-sm leading-[1.65] text-document" />
           ) : (
             <p className="text-sm text-muted">No posting was saved with this application.</p>
           )}
