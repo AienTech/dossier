@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { RadioGroup } from "radix-ui";
 
 import { AccentChoice, Choices, CustomColor, Group } from "@/components/choices";
@@ -7,6 +8,17 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PhotoPosition, SidebarStyle, ThemeFont } from "@/generated/prisma/enums";
+import { cn } from "@/lib/cn";
+import {
+  matchPatternSizePreset,
+  MAX_PATTERN_REACH,
+  MIN_PATTERN_REACH,
+  PATTERN_REACH_STEP,
+  patternSwatchBackground,
+  THEME_PATTERN_OPTIONS,
+  THEME_PATTERN_SIZE_PRESETS,
+  type ThemePatternId,
+} from "@/lib/theme-patterns";
 import {
   ALIGNMENTS,
   DATE_STYLES,
@@ -18,6 +30,7 @@ import {
   LAYOUTS,
   NAME_STYLES,
   PAGE_STYLES,
+  PAPER_SIZES,
   PHOTO_POSITIONS,
   PHOTO_SHAPES,
   PHOTO_SIZES,
@@ -29,6 +42,7 @@ import {
   needsHighlight,
   pageHeldBack,
   readableOnPage,
+  unitsToMm,
   type ThemeData,
 } from "@/lib/themes";
 
@@ -57,8 +71,16 @@ type ThemeBuilderProps = {
   saving: boolean;
 };
 
+const formatReach = (units: number) => {
+  if (units <= 0) return "Off";
+  const pct = Math.round((units / PAPER_SIZES.A4.pageHeight) * 100);
+  const mm = Math.round(unitsToMm(units, "A4"));
+  return `${pct}% · ${mm} mm`;
+};
+
 /** The Customize tab (RES-3): every change shows in the preview as you make it. */
 export function ThemeBuilder({ draft, onChange, onSave, onCancel, saving }: ThemeBuilderProps) {
+  const [separateToggle, setSeparateToggle] = useState(false);
   // A page colour, a glow and a disc only exist in a highlight: choosing one without a highlight picks the first.
   const set =
     <K extends keyof ThemeDraft>(key: K) =>
@@ -67,6 +89,9 @@ export function ThemeBuilder({ draft, onChange, onSave, onCancel, saving }: Them
       onChange(needsHighlight(next) && !next.highlight ? { ...next, highlight: HIGHLIGHTS[0].value } : next);
     };
   const split = hasSidebar(draft.layout);
+  const matchedPreset = matchPatternSizePreset(draft.patternTop, draft.patternBottom);
+  const isSeparate = separateToggle || (draft.patternTop !== draft.patternBottom && matchedPreset === null);
+  const setReach = (patternTop: number, patternBottom: number) => onChange({ ...draft, patternTop, patternBottom });
   // The highlight is offered where something would draw in it: what needs one, a quote mark, or a dark panel's titles.
   const highlightUsed = needsHighlight(draft) || draft.quoteMark || (split && draft.sidebarStyle === SidebarStyle.DARK);
   const highlights = !draft.highlight || HIGHLIGHTS.some((highlight) => highlight.value === draft.highlight) ? HIGHLIGHTS : [{ value: draft.highlight, name: highlightName(draft.highlight) }, ...HIGHLIGHTS];
@@ -122,6 +147,113 @@ export function ThemeBuilder({ draft, onChange, onSave, onCancel, saving }: Them
           )}
         </Group>
       )}
+      <Group
+        label="Background pattern"
+        hint="Light vector shapes drawn at the top and bottom of every page. Never adds characters to the PDF text."
+      >
+        {(labelId) => (
+          <>
+            {draft.pattern && (
+              <Checkbox
+                label="Apply accent color to background pattern"
+                checked={draft.patternAccent}
+                onChange={(event) => set("patternAccent")(event.target.checked)}
+              />
+            )}
+            <RadioGroup.Root
+              aria-labelledby={labelId}
+              value={draft.pattern}
+              onValueChange={(next) => set("pattern")(next)}
+              className="grid grid-cols-2 gap-2"
+            >
+              {THEME_PATTERN_OPTIONS.map((option) => {
+                const bg = patternSwatchBackground(option.value as ThemePatternId | "", draft.accent, draft.patternAccent);
+                return (
+                  <RadioGroup.Item
+                    key={option.value || "none"}
+                    value={option.value}
+                    className={cn(
+                      "rounded-control border border-line-field bg-card p-2 text-left transition-colors hover:border-line-strong",
+                      "data-[state=checked]:border-primary data-[state=checked]:ring-2 data-[state=checked]:ring-primary",
+                    )}
+                  >
+                    <span
+                      aria-hidden
+                      className="block h-[38px] w-full rounded-[4px] bg-white ring-1 ring-black/10"
+                      style={bg ? { background: bg } : undefined}
+                    />
+                    <span className="mt-1.5 block truncate text-xs font-medium text-ink">{option.label}</span>
+                  </RadioGroup.Item>
+                );
+              })}
+            </RadioGroup.Root>
+            {draft.pattern && (
+              <div className="mt-2 flex flex-col gap-3 rounded-control border border-line-card bg-card p-3">
+                <span className="text-label text-muted">Pattern size</span>
+                <RadioGroup.Root
+                  aria-label="Pattern size"
+                  orientation="horizontal"
+                  value={matchedPreset ?? ""}
+                  onValueChange={(value) => {
+                    const preset = THEME_PATTERN_SIZE_PRESETS.find((entry) => entry.value === value);
+                    if (preset) setReach(preset.top, preset.bottom);
+                  }}
+                  className="flex flex-wrap gap-1.5"
+                >
+                  {THEME_PATTERN_SIZE_PRESETS.map((preset) => (
+                    <RadioGroup.Item
+                      key={preset.value}
+                      value={preset.value}
+                      className={cn(
+                        "rounded-control border border-line-field bg-paper px-2.5 py-1.5 text-xs font-medium text-ink hover:border-line-strong",
+                        "data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:text-on-primary",
+                      )}
+                    >
+                      {preset.label}
+                    </RadioGroup.Item>
+                  ))}
+                </RadioGroup.Root>
+                {isSeparate ? (
+                  <>
+                    <ReachSlider
+                      label="Max length from top"
+                      value={draft.patternTop}
+                      onChange={(value) => setReach(value, draft.patternBottom)}
+                    />
+                    <ReachSlider
+                      label="Max length from bottom"
+                      value={draft.patternBottom}
+                      onChange={(value) => setReach(draft.patternTop, value)}
+                    />
+                  </>
+                ) : (
+                  <ReachSlider
+                    label="Max length (top & bottom)"
+                    readout={
+                      draft.patternTop === draft.patternBottom
+                        ? formatReach(draft.patternTop)
+                        : `Top ${formatReach(draft.patternTop)} · Bottom ${formatReach(draft.patternBottom)}`
+                    }
+                    value={draft.patternTop}
+                    onChange={(value) => setReach(value, value)}
+                  />
+                )}
+                <Checkbox
+                  label="Set top and bottom separately"
+                  checked={isSeparate}
+                  onChange={(event) => {
+                    const next = event.target.checked;
+                    setSeparateToggle(next);
+                    if (!next && draft.patternTop !== draft.patternBottom && matchedPreset === null) {
+                      setReach(draft.patternTop, draft.patternTop);
+                    }
+                  }}
+                />
+              </div>
+            )}
+          </>
+        )}
+      </Group>
       <Choices label="Layout" value={draft.layout} options={options(LAYOUTS)} onChange={set("layout")} />
       {split && <Choices label="Sidebar" value={draft.sidebarStyle} options={options(SIDEBAR_STYLES)} onChange={set("sidebarStyle")} />}
       {split && (
@@ -191,5 +323,35 @@ export function ThemeBuilder({ draft, onChange, onSave, onCancel, saving }: Them
         </Button>
       </div>
     </form>
+  );
+}
+function ReachSlider({
+  label,
+  value,
+  readout,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  readout?: string;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <label className="flex flex-col gap-1.5">
+      <span className="flex items-baseline justify-between gap-2 text-xs">
+        <span className="text-muted">{label}</span>
+        <span className="tabular-nums font-medium text-ink">{readout ?? formatReach(value)}</span>
+      </span>
+      <input
+        type="range"
+        aria-label={label}
+        min={MIN_PATTERN_REACH}
+        max={MAX_PATTERN_REACH}
+        step={PATTERN_REACH_STEP}
+        value={value}
+        onChange={(event) => onChange(Number(event.target.value))}
+        className="w-full accent-primary"
+      />
+    </label>
   );
 }

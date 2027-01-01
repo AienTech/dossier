@@ -17,6 +17,7 @@ import {
   ThemeLayout,
 } from "@/generated/prisma/enums";
 
+import { isThemePattern, MAX_PATTERN_REACH, MIN_PATTERN_REACH } from "./theme-patterns";
 import { THEME_STYLE_DEFAULTS, WORD_MAX_LENGTH, type ThemeData } from "./themes";
 
 // A theme as a file to share or keep (E5-7, RES-8), and the rules every saved
@@ -27,10 +28,11 @@ const THEME_FILE_FORMAT = "dossier-theme";
  * Bump when the file's shape changes; imports refuse versions they don't
  * know. Version 2 added the header, sidebar and date styles, 3 the photo's
  * shape and position (#224), 4 the looks of E35 (the highlight, the page,
- * the name, the photo's size, language levels and the ornaments); older
- * files read with the defaults.
+ * the name, the photo's size, language levels and the ornaments), and 5
+ * optional top and foot vector patterns with configurable reach; older files
+ * read with the defaults.
  */
-const THEME_FILE_VERSION = 4;
+const THEME_FILE_VERSION = 5;
 
 const font = z.enum(ThemeFont, { error: (issue) => `That theme uses a font Dossier doesn't have (${String(issue.input)}).` });
 
@@ -61,6 +63,13 @@ export const themeLooksSchema = {
   quoteMark: z.boolean().default(THEME_STYLE_DEFAULTS.quoteMark),
   scriptHeadline: z.boolean().default(THEME_STYLE_DEFAULTS.scriptHeadline),
   keepsLayout: z.boolean().default(THEME_STYLE_DEFAULTS.keepsLayout),
+  pattern: z
+    .string()
+    .refine((value): boolean => value === "" || isThemePattern(value), "That theme uses a pattern Dossier doesn't have.")
+    .default(THEME_STYLE_DEFAULTS.pattern),
+  patternAccent: z.boolean().default(THEME_STYLE_DEFAULTS.patternAccent),
+  patternTop: z.number().int().min(MIN_PATTERN_REACH).max(MAX_PATTERN_REACH).default(THEME_STYLE_DEFAULTS.patternTop),
+  patternBottom: z.number().int().min(MIN_PATTERN_REACH).max(MAX_PATTERN_REACH).default(THEME_STYLE_DEFAULTS.patternBottom),
 };
 
 /** A theme's name and look, checked the same way wherever it comes from. */

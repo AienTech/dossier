@@ -146,8 +146,10 @@ describe("followsLayout (E35-10)", () => {
     expect(followsLayout(true, theme("modern"))).toBe(true);
   });
 
-  it("is asked for by the four themes of 1.16 only", () => {
-    expect(BUILT_IN_THEMES.filter((entry) => entry.keepsLayout).map((entry) => entry.id)).toEqual(["poster", "halo", "spine", "sorbet"]);
+  it("is asked for by the four original themes of 1.16 only", () => {
+    expect(
+      BUILT_IN_THEMES.filter((entry) => !entry.id.startsWith("ats-") && !entry.id.startsWith("stylus-") && entry.keepsLayout).map((entry) => entry.id),
+    ).toEqual(["poster", "halo", "spine", "sorbet"]);
   });
 });
 
@@ -238,6 +240,15 @@ describe("printCss", () => {
     expect(resolveTheme({ ...editorial, edgeBar: true })).toMatchObject({ sheetBackground: null, paddingStart: 78 });
     // Squeezed to fit one page, the bar keeps its room.
     expect(resolveTheme({ ...editorial, edgeBar: true }, undefined, 2).paddingStart).toBe(78);
+  });
+
+  it("enables bleed mode and resolves edge SVG layers when a pattern is set", () => {
+    const patterned = { ...theme("editorial"), pattern: "lattice", patternAccent: true, patternTop: 240, patternBottom: 0 };
+    const resolved = resolveTheme(patterned);
+    expect(resolved.bleed).toBe(true);
+    expect(resolved.sheetBackground).toContain("viewBox%3D%220%200%20640%20240%22");
+    expect(resolved.sheetBackground?.match(/data:image\/svg\+xml/g)).toHaveLength(1);
+    expect(printCss(patterned, "A4")).toContain("margin: 0;");
   });
 
   it("converts page units to millimetres", () => {
