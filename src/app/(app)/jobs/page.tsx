@@ -4,7 +4,7 @@ import { listProfiles } from "@/lib/profiles";
 import { isAiUsable } from "@/lib/ai/config";
 import { handsOffToClaude } from "@/lib/connector/handoff";
 import { enabledPortals, loadJobSearchConfig, portalSetup } from "@/lib/job-search/config";
-import { COUNTRIES } from "@/lib/job-search/countries";
+import { COUNTRIES, countryCodeFor } from "@/lib/job-search/countries";
 import { defaultSearch, EMPTY_QUERY, foundSearchIds, latestRole, libraryFromParams, queryFromParams, searchQuerySchema } from "@/lib/job-search/search";
 import { countLibrary, listLibrary } from "@/lib/library";
 import { listSearches, loadSearch } from "@/lib/posting-searches";
@@ -28,14 +28,18 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
   const params = await searchParams;
   const filters = libraryFromParams(params);
   const typed = queryFromParams(params);
-  const [config, timeZone, counts, scoreInClaude, settings, profiles] = await Promise.all([
+  const [config, timeZone, counts, scoreInClaude, settings, profiles, countryField] = await Promise.all([
     loadJobSearchConfig(),
     userTimeZone(),
     countLibrary(),
     isAiUsable().then(handsOffToClaude),
     loadSettings(),
     listProfiles(),
+    prisma.profileField.findUnique({ where: { key: "country" }, select: { value: true } }),
   ]);
+  const rawCountry = countryField?.value.trim() ?? "";
+  const homeCode = countryCodeFor(rawCountry);
+  const homeCountryLabel = COUNTRIES.find((country) => country.code === homeCode)?.name ?? (rawCountry || undefined);
   const now = new Date();
   // "Found by the agent" is all its searches at once, not one to show (E22-8).
   // An agent run's several searches (E26-4) have no one search to show above the list.
@@ -56,6 +60,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
       profiles={profiles}
       // Named here: the browser's ICU can name a few countries differently from the server's.
       countries={COUNTRIES}
+      homeCountryLabel={homeCountryLabel}
       query={typed ?? foundSearch?.query ?? (await latestQuery()) ?? (await profileSearch())}
       // A search in the URL opens the form to run it (E32-3).
       editing={typed !== null}

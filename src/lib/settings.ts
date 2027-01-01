@@ -3,6 +3,7 @@ import { z } from "zod";
 import { AiProvider, Creativity, DateFormat, PaperSize, Tone } from "@/generated/prisma/enums";
 import { EMPLOYERS_MOST } from "@/lib/job-search/employers";
 import { SITES_MOST } from "@/lib/job-search/sites";
+import { TITLE_TERMS_MOST } from "@/lib/job-search/title-filters";
 import { announcementFeedSchema } from "@/lib/announcements/contract";
 import { JOB_SOURCES, JSEARCH_HOSTS } from "@/lib/job-search/search";
 import { setupGuideSchema } from "@/lib/setup-guide";
@@ -227,6 +228,10 @@ const settingsSchema = z.object({
   excludedEmployers: json(z.array(z.string().min(1).max(100)).max(EMPLOYERS_MOST)).catch([]),
   /** "Leave out these job sites" next to it (public issue 187): names or web addresses, applied the same way. */
   excludedSites: json(z.array(z.string().min(1).max(100)).max(SITES_MOST)).catch([]),
+  /** "Leave out titles with these words" in Settings → Job search: phrases matched as whole words. */
+  excludedTitleTerms: json(z.array(z.string().min(1).max(100)).max(TITLE_TERMS_MOST)).catch([]),
+  /** "Only postings in my spoken languages" in Settings → Job search: checks titles against Profile → Languages. */
+  matchProfileLanguages: flag(false),
   // Before E22-3: one source and a key per source. Read until they're moved
   // into `portals` once (moveJobSettings in src/lib/job-search/config.ts),
   // and from older exports.

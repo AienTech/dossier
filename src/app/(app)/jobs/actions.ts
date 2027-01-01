@@ -9,7 +9,7 @@ import { isAiUsable } from "@/lib/ai/config";
 import { handOffFoundPosting, handsOffToClaude } from "@/lib/connector/handoff";
 import { loadJobSearchConfig, portalSetup, savePortals } from "@/lib/job-search/config";
 import { fullText } from "@/lib/job-search/find";
-import { dismissReasonOf, foundPostingSchema, LIBRARY_SHOWS, LIBRARY_SORTS, PAY_MIN_MOST, POSTED_WITHIN, safeLink, searchQuerySchema, sourceIdSchema } from "@/lib/job-search/search";
+import { dismissReasonOf, foundPostingSchema, LIBRARY_SHOWS, LIBRARY_SORTS, LIBRARY_WHERES, PAY_MIN_MOST, POSTED_WITHIN, safeLink, searchQuerySchema, sourceIdSchema } from "@/lib/job-search/search";
 import { findUnfinishedJobs, startJob } from "@/lib/jobs/runner";
 import { scoreJobKey, scorePostingJob, scoreProfilesSchema } from "@/lib/jobs/score-posting";
 import { scoreLevelsProblem, type LevelsProblem } from "@/lib/profiles";
@@ -57,6 +57,8 @@ const libraryFilters = z.object({
   payCurrency: z.string().regex(/^([A-Z]{3})?$/).default(""),
   /** The Estimate filter (#530); none from a screen that predates it. */
   estimate: z.number().int().min(1).max(100).nullable().default(null),
+  /** The Where filter; any when omitted. */
+  where: z.enum(LIBRARY_WHERES).default("any"),
 });
 
 /** "Show more" in the library: its next page through the same filters. */
