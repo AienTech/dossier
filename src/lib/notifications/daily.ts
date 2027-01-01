@@ -10,6 +10,7 @@ import { lastKnownTimeZone } from "@/lib/time-zone";
 import { availableUpdate, checkIfNewDay } from "@/lib/update-check";
 
 import { emit } from "./notify";
+import { claimUnseenFollowups } from "./seen";
 
 // The daily notification check (E26-7, #422): once a day at 18:00 in the
 // user's time zone, like the agent's schedule, the events that come with a
@@ -56,8 +57,8 @@ export async function runDailyCheck(now = new Date(), { checkUpdate = () => chec
     await emit("interview.tomorrow", { applicationId: application.id, title: application.role, company: application.company, time: time.format(at) }, now);
   }
 
-  // Follow-ups due, in one message.
-  const quiet = quietApplications(applications, now, settings.quietDays);
+  // Follow-ups due, in one message; each quiet episode is announced once.
+  const quiet = await claimUnseenFollowups(quietApplications(applications, now, settings.quietDays), { now });
   if (quiet.length > 0) {
     await emit("followup.due", { applications: quiet.map(({ application, days }) => ({ id: application.id, title: application.role, company: application.company, days })) }, now);
   }

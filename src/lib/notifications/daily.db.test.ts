@@ -63,4 +63,25 @@ describe("the daily notification check (E26-7)", () => {
     await runDailyCheck(new Date("2026-11-17T17:30:00Z"), { checkUpdate });
     expect(sent.events).toHaveLength(1);
   });
+
+  it("announces each quiet follow-up episode once until status or activity updates", async () => {
+    const quietApp = await prisma().application.create({
+      data: { title: "Quiet", role: "Quiet", company: "Hush", status: "SENT", sentAt: new Date("2026-11-01T09:00:00Z"), updatedAt: new Date("2026-11-01T09:00:00Z") },
+    });
+    await runDailyCheck(evening);
+    expect(sent.events.filter((e) => e.name === "followup.due")).toHaveLength(1);
+
+    // Next day with no change: silent.
+    sent.events = [];
+    await runDailyCheck(new Date("2026-11-17T17:30:00Z"));
+    expect(sent.events.filter((e) => e.name === "followup.due")).toHaveLength(0);
+
+    // After status moves to SCREENING and goes quiet again: notifies once for the new episode.
+    await prisma().application.update({
+      where: { id: quietApp.id },
+      data: { status: "SCREENING", updatedAt: new Date("2026-11-05T09:00:00Z") },
+    });
+    await runDailyCheck(new Date("2026-11-18T17:30:00Z"));
+    expect(sent.events.filter((e) => e.name === "followup.due")).toHaveLength(1);
+  });
 });

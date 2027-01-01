@@ -1554,3 +1554,15 @@ model NotificationDelivery {
   @@index([status, nextAt])
   @@index([createdAt])
 }
+
+/// Fingerprints of postings and follow-up episodes already announced, so
+/// overlapping portals, regional requisition clones, budget-overflow scans,
+/// and daily checks do not announce the same item twice within its window.
+model NotificationSeen {
+  key        String   @id
+  kind       String   @default("posting")
+  notifiedAt DateTime @default(now())
+
+  @@index([notifiedAt])
+  @@index([kind, notifiedAt])
+}

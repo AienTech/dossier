@@ -14,6 +14,7 @@ import { loadSettings } from "@/lib/settings-data";
 
 import { PAUSE_AFTER_FAILURES, type ChannelType } from "./channels";
 import { EVENTS, eventOn, testMessage, type EventData, type EventName, type NotificationMessage } from "./events";
+import { pruneNotificationSeen } from "./seen";
 import { SendError, sendMessage, type OutgoingMessage } from "./send";
 
 // Delivering notifications (E26-1, #416). Code that sees an event calls
@@ -172,6 +173,7 @@ export async function sendDueDeliveries(now = new Date()): Promise<number> {
   for (const { id } of due) await queue(id);
   const old = await prisma.notificationDelivery.findMany({ orderBy: { createdAt: "desc" }, skip: KEEP_DELIVERIES, select: { id: true } });
   if (old.length > 0) await prisma.notificationDelivery.deleteMany({ where: { id: { in: old.map((row) => row.id) }, status: { in: [NotificationDeliveryStatus.SENT, NotificationDeliveryStatus.FAILED] } } });
+  await pruneNotificationSeen(now);
   return due.length;
 }
 

@@ -17,6 +17,7 @@ import { portalsOf, postingsOfSearch } from "@/lib/library";
 import { logServerError } from "@/lib/log";
 import type { EventData } from "@/lib/notifications/events";
 import { emit } from "@/lib/notifications/notify";
+import { claimUnseenPostings } from "@/lib/notifications/seen";
 import { runPortals } from "@/lib/posting-searches";
 import { byBestFit, coverageOf, coversLine, passes } from "@/lib/posting-coverage";
 import { saveScore } from "@/lib/posting-scores";
@@ -251,7 +252,7 @@ async function scan(manual: boolean, context: JobContext, now: Date, requestNow:
     freshPages.forEach((page, index) => {
       for (const posting of page) if (!profiles.has(postingKey(posting))) profiles.set(postingKey(posting), searches[index].allProfiles ? "all" : searches[index].profileId);
     });
-    const result = await evaluateAgentPostings(ordered, context, settings, (posting) => profiles.get(postingKey(posting)) ?? null);
+    const { result, evaluatedKeys } = await evaluateAgentPostings(ordered, context, settings, (posting) => profiles.get(postingKey(posting)) ?? null);
     result.found = pages.reduce((sum, page) => sum + page.length, 0);
     result.skipped = result.found - result.fresh;
     if (!result.fresh && result.found) result.message = "No new postings this time.";
@@ -264,7 +265,15 @@ async function scan(manual: boolean, context: JobContext, now: Date, requestNow:
     result.message += leftOutNote(results);
     await recordRunEnd(run, result.message, results);
     // One message per scheduled run (E26-4); Run now and Positions' searches never send one.
-    if (!manual && !context.signal.aborted) await emit("agent.run.finished", await runSummary(results, freshPages));
+    // Only notify postings evaluated on this run (not budget overflow) that have not been seen/notified before.
+    if (!manual && !context.signal.aborted) {
+      const evaluatedFreshPages = freshPages.map((page) => page.filter((posting) => evaluatedKeys.has(postingKey(posting))));
+      const uniqueEvaluated = [...new Map(evaluatedFreshPages.flat().map((posting) => [postingKey(posting), posting])).values()];
+      const notified = await claimUnseenPostings(uniqueEvaluated, { now });
+      const notifiedKeys = new Set(notified.map(postingKey));
+      const notifiedPages = evaluatedFreshPages.map((page) => page.filter((posting) => notifiedKeys.has(postingKey(posting))));
+      await emit("agent.run.finished", await runSummary(results, notifiedPages));
+    }
     return result;
   } catch (error) {
     await recordRunEnd(run, "The agent scan was interrupted. Try again.", results);
@@ -352,12 +361,17 @@ async function evaluateAgentPostings(
   settings: SettingsData,
   /** The profile a posting is scored with (E24-6): its search's, "all" for every profile (E25-5); the first when none is given. */
   profileOf: (posting: FoundPosting) => string | null | "all" = () => null,
-): Promise<AgentScanResult> {
+): Promise<{ result: AgentScanResult; evaluatedKeys: Set<string> }> {
   const fresh = await newPostings(postings);
   const counts = { found: postings.length, fresh: fresh.length, skipped: postings.length - fresh.length, drafted: 0 };
   // The queue's cut-off (E32-2).
   const covers = agentCoversOf(settings);
-  if (fresh.length === 0) return { ...counts, scored: 0, message: postings.length === 0 ? "The search found no postings this time." : "No new postings this time." };
+  if (fresh.length === 0) {
+    return {
+      result: { ...counts, scored: 0, message: postings.length === 0 ? "The search found no postings this time." : "No new postings this time." },
+      evaluatedKeys: new Set(),
+    };
+  }
 
   // Scores kept before, per profile (E25-5): they cost nothing again.
   const scoreKey = (posting: Pick<FoundPosting, "source" | "externalId">, profileId: string) => `${postingKey(posting)}|${profileId}`;
@@ -458,7 +472,7 @@ async function evaluateAgentPostings(
           : waiting;
   // Some were scored, but a profile's postings wait for its levels (E24-6).
   const waitingFor = scored > 0 && blocked ? ` Postings found for “${blocked.name}” wait until its levels are chosen in Profile → Jobs it's for.` : "";
-  return { ...counts, scored, drafted, message: message + waitingFor };
+  return { result: { ...counts, scored, drafted, message: message + waitingFor }, evaluatedKeys: new Set(evaluated.map(postingKey)) };
 }
 
 /**

@@ -409,6 +409,32 @@ describe("runAgentScan (E16-3)", () => {
     expect(data.postings[0]).toMatchObject({ title: "Senior Product Designer", portals: ["JSearch"], scores: [{ profile: "My profile", score: 100 }] });
   });
 
+  it("excludes budget-overflow and already-seen NotificationSeen postings from agent.run.finished", async () => {
+    const { emit } = await import("@/lib/notifications/notify");
+    const { postingNotificationKeys } = await import("@/lib/notifications/seen");
+    vi.mocked(emit).mockClear();
+    await saveSettings({ agentMaxScores: 2, agentRuns: [] });
+    // Pre-mark posting "a" as already notified by an earlier run.
+    const preSeenKeys = postingNotificationKeys(page[0]);
+    await prisma().notificationSeen.createMany({ data: preSeenKeys.map((key) => ({ key, kind: "posting", notifiedAt: now })) });
+
+    await runAgentScan({ manual: false }, context(), now);
+    expect(emit).toHaveBeenCalledTimes(1);
+    const [, data] = vi.mocked(emit).mock.calls[0] as unknown as [string, { newCount: number; searches: { newCount: number }[]; postings: { title: string }[] }];
+    // "a" was pre-seen; "c" was past agentMaxScores (budget overflow) — only "b" is announced.
+    expect(data.newCount).toBe(1);
+    expect(data.searches[0].newCount).toBe(1);
+    expect(data.postings.map((p) => p.title)).toEqual(["Product Designer"]);
+
+    // Second scheduled run with no new postings (only "c" left in budget overflow, now scored -> 1; "a" & "b" already seen).
+    vi.mocked(emit).mockClear();
+    await saveSettings({ agentRuns: [] });
+    await runAgentScan({ manual: false }, context(), new Date(now.getTime() + 24 * hour));
+    const [, second] = vi.mocked(emit).mock.calls[0] as unknown as [string, { newCount: number; postings: { title: string }[] }];
+    expect(second.newCount).toBe(1);
+    expect(second.postings.map((p) => p.title)).toEqual(["Office Manager"]);
+  });
+
   it("scores with Jev when Settings → Scoring chose it, without an AI provider (#274)", async () => {
     fake.ai = false;
     await saveSettings({ scorer: "JEV" });
