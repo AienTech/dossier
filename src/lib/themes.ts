@@ -104,8 +104,37 @@ export const BUILT_IN_THEMES: ThemeData[] = (
     { id: "halo", name: "Halo", headFont: "INTER", bodyFont: "MANROPE", accent: "#1d1c1a", layout: "SPLIT", align: "LEFT", headingStyle: "BOLD_RULE", density: "REGULAR", photoShape: "ARCH", photoPosition: "HEADER_END", photoSize: "LARGE", highlight: "#ffe04a", pageStyle: "TINT", nameStyle: "LARGE_CAPS", languageStyle: "TABLE", glow: true, scriptHeadline: true, keepsLayout: true },
     { id: "spine", name: "Spine", headFont: "JOST", bodyFont: "MANROPE", accent: "#2a43d1", layout: "COLUMNS", align: "LEFT", headingStyle: "WIDE", density: "REGULAR", photoShape: "PORTRAIT", photoPosition: "HEADER_START", photoSize: "LARGE", nameStyle: "LARGE_CAPS", languageStyle: "LINE", edgeBar: true, verticalWord: true, keepsLayout: true },
     { id: "sorbet", name: "Sorbet", headFont: "ARCHIVO_WIDE", bodyFont: "LORA", accent: "#a8326b", layout: "COLUMNS", align: "LEFT", headingStyle: "WIDE", density: "REGULAR", photoShape: "DISC", photoPosition: "HEADER_START", photoSize: "LARGE", highlight: "#f5b3cf", pageStyle: "FADE_ACROSS", nameStyle: "LARGE_CAPS", languageStyle: "DOTS", keepsLayout: true },
+    // Twenty single-column AI & ATS-safe themes (zero pattern or migration dependency).
+    { id: "ats-harvard", name: "Harvard Executive", headFont: "GARAMOND", bodyFont: "GARAMOND", accent: "#111827", layout: "SINGLE", align: "CENTER", headingStyle: "RULE", density: "COMPACT" },
+    { id: "ats-jakes-tech", name: "Jake's Technical", headFont: "INTER", bodyFont: "INTER", accent: "#0f172a", layout: "SINGLE", align: "CENTER", headingStyle: "BOLD_RULE", density: "COMPACT" },
+    { id: "ats-ai-research", name: "AI Research Lab", headFont: "SOURCE_SERIF", bodyFont: "INTER", accent: "#1e3a8a", layout: "SINGLE", align: "LEFT", headingStyle: "RULE", density: "REGULAR" },
+    { id: "ats-staff-principal", name: "Staff & Principal", headFont: "GEIST", bodyFont: "GEIST", accent: "#0f172a", layout: "SINGLE", align: "LEFT", headingStyle: "BAR", density: "COMPACT" },
+    { id: "ats-forward-deployed", name: "Forward Deployed", headFont: "SPACE_GROTESK", bodyFont: "PLEX_SANS", accent: "#0c4a6e", layout: "SINGLE", align: "LEFT", headingStyle: "CAPS", density: "REGULAR" },
+    { id: "ats-mckinsey", name: "Strategy Consulting", headFont: "LIBRE_CASLON", bodyFont: "WORK_SANS", accent: "#1b365d", layout: "SINGLE", align: "LEFT", headingStyle: "BOLD_RULE", density: "COMPACT" },
+    { id: "ats-linear-modern", name: "Linear Modern", headFont: "INTER", bodyFont: "INTER", accent: "#3730a3", layout: "SINGLE", align: "LEFT", headingStyle: "CAPS", density: "REGULAR" },
+    { id: "ats-swiss-grid", name: "Swiss International", headFont: "JOST", bodyFont: "INTER", accent: "#111827", layout: "SIDE_HEADINGS", align: "LEFT", headingStyle: "CAPS", density: "REGULAR" },
+    { id: "ats-platform-sys", name: "Platform Systems", headFont: "MANROPE", bodyFont: "PLEX_SANS", accent: "#1e293b", layout: "SINGLE", align: "LEFT", headingStyle: "BAND", density: "COMPACT" },
+    { id: "ats-mit-systems", name: "MIT Systems Mono", headFont: "JETBRAINS_MONO", bodyFont: "PLEX_SANS", accent: "#065f46", layout: "SINGLE", align: "LEFT", headingStyle: "RULE", density: "COMPACT" },
+    { id: "ats-eea-executive", name: "EEA Executive", headFont: "NEWSREADER", bodyFont: "MANROPE", accent: "#1a365d", layout: "SINGLE", align: "LEFT", headingStyle: "RULE", density: "REGULAR", dateStyle: "TIMELINE", languageStyle: "TABLE" },
+    { id: "ats-oxford-academic", name: "Oxford Academic", headFont: "GARAMOND", bodyFont: "SOURCE_SERIF", accent: "#7f1d1d", layout: "SINGLE", align: "LEFT", headingStyle: "RULE", density: "AIRY" },
+    { id: "ats-eng-director", name: "Engineering Director", headFont: "FRAUNCES", bodyFont: "INTER", accent: "#1e293b", layout: "SINGLE", align: "LEFT", headingStyle: "RULE", density: "REGULAR" },
+    { id: "ats-cloud-architect", name: "Cloud Native", headFont: "PLEX_SANS", bodyFont: "PLEX_SANS", accent: "#155e75", layout: "SIDE_HEADINGS", align: "LEFT", headingStyle: "BAR", density: "COMPACT" },
+    { id: "ats-quant-fintech", name: "Quant & FinTech", headFont: "LIBRE_CASLON", bodyFont: "PLEX_SANS", accent: "#0f172a", layout: "SINGLE", align: "CENTER", headingStyle: "CAPS", density: "COMPACT" },
+    { id: "ats-sovereign-clean", name: "Sovereign Minimal", headFont: "GEIST", bodyFont: "INTER", accent: "#27272a", layout: "SINGLE", align: "LEFT", headingStyle: "PLAIN", density: "REGULAR" },
+    { id: "ats-ml-infra", name: "ML & Data Infra", headFont: "PLEX_MONO", bodyFont: "INTER", accent: "#115e59", layout: "SINGLE", align: "LEFT", headingStyle: "BAR", density: "COMPACT" },
+    { id: "ats-ai-product", name: "AI Product Lead", headFont: "MANROPE", bodyFont: "MANROPE", accent: "#4338ca", layout: "SIDE_HEADINGS", align: "LEFT", headingStyle: "PLAIN", density: "REGULAR" },
+    { id: "ats-board-csuite", name: "Board & C-Suite", headFont: "PLAYFAIR", bodyFont: "LORA", accent: "#1e293b", layout: "SINGLE", align: "CENTER", headingStyle: "RULE", density: "AIRY" },
+    { id: "ats-modern-banner", name: "Modern ATS Banner", headFont: "WORK_SANS", bodyFont: "WORK_SANS", accent: "#1e3a8a", layout: "SINGLE", align: "LEFT", headingStyle: "BOLD_RULE", density: "REGULAR", headerStyle: "BANNER" },
   ] satisfies (Omit<ThemeData, "builtIn" | StyleField> & Partial<Pick<ThemeData, StyleField>>)[]
 ).map((theme) => ({ ...THEME_STYLE_DEFAULTS, ...theme, builtIn: true }));
+
+export type ThemeCollection = "original" | "ats" | "custom";
+
+/** Classifies a theme into its picker and menu collection. */
+export function themeCollection(theme: { id: string; builtIn: boolean }): ThemeCollection {
+  if (!theme.builtIn) return "custom";
+  return theme.id.startsWith("ats-") ? "ats" : "original";
+}
 
 /** The page is this many units wide, whatever the paper. */
 export const PAGE_WIDTH = 640;
