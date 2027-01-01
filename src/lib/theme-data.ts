@@ -33,6 +33,10 @@ export const THEME_FIELDS = {
   quoteMark: true,
   scriptHeadline: true,
   keepsLayout: true,
+  pattern: true,
+  patternAccent: true,
+  patternTop: true,
+  patternBottom: true,
 } as const;
 
 const builtInOrder = new Map(BUILT_IN_THEMES.map((theme, index) => [theme.id, index]));

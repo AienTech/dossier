@@ -5,7 +5,14 @@ import { BUILT_IN_THEMES } from "./themes";
 
 const editorial = BUILT_IN_THEMES[0];
 
-/** What a file from before version 4 reads with: every theme's look before E35. */
+/** What a file from before version 5 reads with: defaults for E35's looks and edge patterns. */
+const PATTERN_LOOKS = {
+  pattern: "",
+  patternAccent: true,
+  patternTop: 165,
+  patternBottom: 130,
+};
+
 const LOOKS = {
   photoSize: "REGULAR",
   highlight: "",
@@ -19,6 +26,7 @@ const LOOKS = {
   quoteMark: false,
   scriptHeadline: false,
   keepsLayout: false,
+  ...PATTERN_LOOKS,
 };
 
 describe("theme files (E5-7)", () => {
@@ -26,7 +34,7 @@ describe("theme files (E5-7)", () => {
     const file = themeFile({ ...editorial, name: "Quiet green", accent: "#1F6F5C" });
     expect(file).toEqual({
       format: "dossier-theme",
-      version: 4,
+      version: 5,
       theme: expect.not.objectContaining({ id: expect.anything() }),
     });
     const read = parseThemeFile(JSON.parse(JSON.stringify(file)));
@@ -95,6 +103,34 @@ describe("theme files (E5-7)", () => {
     expect(parseThemeFile({ format: "dossier-theme", version: 3, theme: before })).toEqual({ ok: true, theme: { ...before, ...LOOKS } });
   });
 
+  it("keeps edge pattern settings, reads version 4 files with defaults, and rejects invalid patterns or reach", () => {
+    const patterned = { ...editorial, pattern: "hex", patternAccent: false, patternTop: 220, patternBottom: 0 };
+    const file = themeFile(patterned);
+    expect(parseThemeFile(JSON.parse(JSON.stringify(file)))).toMatchObject({
+      ok: true,
+      theme: { pattern: "hex", patternAccent: false, patternTop: 220, patternBottom: 0 },
+    });
+
+    const v4Theme = Object.fromEntries(Object.entries(themeFile(editorial).theme).filter(([key]) => !(key in PATTERN_LOOKS)));
+    expect(parseThemeFile({ format: "dossier-theme", version: 4, theme: v4Theme })).toEqual({
+      ok: true,
+      theme: { ...v4Theme, ...PATTERN_LOOKS },
+    });
+
+    expect(parseThemeFile({ ...file, theme: { ...file.theme, pattern: "stripes" } })).toEqual({
+      ok: false,
+      error: "That theme uses a pattern Dossier doesn't have.",
+    });
+    expect(parseThemeFile({ ...file, theme: { ...file.theme, patternTop: 400 } })).toEqual({
+      ok: false,
+      error: "That theme file is damaged (theme.patternTop).",
+    });
+    expect(parseThemeFile({ ...file, theme: { ...file.theme, patternBottom: -5 } })).toEqual({
+      ok: false,
+      error: "That theme file is damaged (theme.patternBottom).",
+    });
+  });
+
   it("refuses a highlight that isn't a color and a word that's too long", () => {
     const file = themeFile(editorial);
     expect(parseThemeFile({ ...file, theme: { ...file.theme, highlight: "peach" } })).toEqual({ ok: false, error: "That theme file is damaged (theme.highlight)." });
@@ -106,7 +142,7 @@ describe("theme files (E5-7)", () => {
     const file = themeFile(editorial);
     expect(parseThemeFile({ hello: "world" })).toEqual({ ok: false, error: "That file isn't a Dossier theme." });
     expect(parseThemeFile(null)).toEqual({ ok: false, error: "That file isn't a Dossier theme." });
-    expect(parseThemeFile({ ...file, version: 5 })).toEqual({ ok: false, error: "That theme comes from a newer version of Dossier. Update this server first." });
+    expect(parseThemeFile({ ...file, version: 6 })).toEqual({ ok: false, error: "That theme comes from a newer version of Dossier. Update this server first." });
     expect(parseThemeFile({ ...file, theme: { ...file.theme, headFont: "COMIC_SANS" } })).toEqual({
       ok: false,
       error: "That theme uses a font Dossier doesn't have (COMIC_SANS).",

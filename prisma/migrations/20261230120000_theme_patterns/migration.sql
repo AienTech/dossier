@@ -1,0 +1,5 @@
+-- AlterTable
+ALTER TABLE "Theme" ADD COLUMN     "pattern" TEXT NOT NULL DEFAULT '',
+ADD COLUMN     "patternAccent" BOOLEAN NOT NULL DEFAULT true,
+ADD COLUMN     "patternTop" INTEGER NOT NULL DEFAULT 165,
+ADD COLUMN     "patternBottom" INTEGER NOT NULL DEFAULT 130;

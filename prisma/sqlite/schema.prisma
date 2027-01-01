@@ -567,6 +567,15 @@ model Theme {
   scriptHeadline Boolean      @default(false)
   /// The look depends on the layout, so a tailored resume keeps it (E35-10).
   keepsLayout    Boolean      @default(false)
+  /// Optional decorative vector pattern drawn at the top and foot of every
+  /// sheet, as a shape behind the text rather than characters; empty for none.
+  pattern        String       @default("")
+  /// Whether the pattern draws in the theme's accent colour, or a quiet grey.
+  patternAccent  Boolean      @default(true)
+  /// How far the pattern reaches from the top and foot of the sheet, in page
+  /// units (0 leaves that edge clear).
+  patternTop     Int          @default(165)
+  patternBottom  Int          @default(130)
   documents     Document[]
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
