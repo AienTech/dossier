@@ -70,6 +70,8 @@ describe("stored settings", () => {
       archiveAfterDays: 30,
       excludedEmployers: [],
       excludedSites: [],
+      excludedTitleTerms: [],
+      matchProfileLanguages: false,
       jobSource: null,
       jsearchKeyEnc: null,
       jsearchHost: "openwebninja",

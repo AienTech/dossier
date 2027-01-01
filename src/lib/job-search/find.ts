@@ -1,7 +1,7 @@
 import "server-only";
 
 import { credentialsFor, enabledPortals, loadJobSearchConfig, requestContext } from "./config";
-import { loadSettings } from "@/lib/settings-data";
+import { loadLeaveOutLists } from "@/lib/settings-data";
 
 import { JobSearchError } from "./errors";
 import { postingDetails, searchPostings } from "./index";
@@ -29,7 +29,7 @@ export async function askSource(
     // Employers (#236) and job sites (public issue 187) the user leaves out never enter Positions, so nothing is scored
     // for them. Applied here, to what the portal answered or the cache kept, so a change to a list counts from the next
     // search on.
-    const { postings, ...left } = leaveOut(page.postings, await loadSettings());
+    const { postings, ...left } = leaveOut(page.postings, await loadLeaveOutLists());
     return { ok: true, source: from, ...page, postings, ...someLeftOut(left) };
   } catch (error) {
     if (error instanceof JobSearchError) return { ok: false, problem: error.problem, message: error.message };

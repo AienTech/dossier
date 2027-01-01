@@ -20,8 +20,11 @@ import { foundFromPosting, postingStates } from "@/lib/postings";
 import { byBestFit, coverageOf, passes } from "@/lib/posting-coverage";
 import { fitEstimateOf } from "@/lib/fit-estimate";
 import { leaveOut, type LeftOut } from "@/lib/job-search/left-out";
+import { COUNTRIES, countryCodeFor } from "@/lib/job-search/countries";
+import { workableFrom } from "@/lib/job-search/regions";
 import { payColumns, payFromText } from "@/lib/pay";
-import { loadSettings } from "@/lib/settings-data";
+import { loadProfileWorkplace, profileIdOr } from "@/lib/profiles";
+import { loadLeaveOutLists } from "@/lib/settings-data";
 import { prisma } from "@/lib/prisma";
 
 // The positions library (E22-5, #391): every posting a search finds, kept
@@ -278,9 +281,63 @@ async function readLibrary(filters: LibraryFilters, now: Date, db: Db, hidden: L
   // as the lists are now: a change applies to what's already here. What the user saved, applied for or dismissed stays
   // where they put it.
   if (filters.tab === "archive" || filters.show === "open" || filters.show === "new") {
-    const { postings, ...left } = leaveOut(rows, await loadSettings(db), (row) => row.savedAt !== null || row.applicationId !== null);
+    const { postings, ...left } = leaveOut(rows, await loadLeaveOutLists(db), (row) => row.savedAt !== null || row.applicationId !== null);
     Object.assign(hidden, left);
     rows = postings;
+  }
+  if (filters.where && filters.where !== "any") {
+    const REMOTE_RE = /\b(remote|telecommute|anywhere|worldwide|distributed|global)\b/i;
+    const ANYWHERE_RE = /\b(worldwide|world wide|anywhere|global|globally|international|everywhere|all countries|any country|any location|all locations)\b/i;
+    const MODE_TOKENS_RE = /\b(remote|hybrid|onsite|on site|in person|telecommute|distributed|office)\b/g;
+    const foldPlace = (value: string) =>
+      value
+        .normalize("NFD")
+        .replace(/\p{M}/gu, "")
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, " ")
+        .trim();
+    const [profileFields, { workplace }] = await Promise.all([
+      db.profileField.findMany({ where: { key: { in: ["city", "country"] } }, select: { key: true, value: true } }),
+      loadProfileWorkplace(await profileIdOr(filters.fits)),
+    ]);
+    const rawCountry = profileFields.find((field) => field.key === "country")?.value.trim() ?? "";
+    const rawCity = profileFields.find((field) => field.key === "city")?.value.trim() ?? "";
+    const homeCode = countryCodeFor(rawCountry);
+    const canonicalCountryName = COUNTRIES.find((country) => country.code === homeCode)?.name ?? "";
+    const homeTerms = [
+      ...new Set(
+        [rawCountry, canonicalCountryName, rawCity, ...workplace.otherPlaces, ...(workplace.relocate ? workplace.relocatePlaces : [])]
+          .map(foldPlace)
+          .filter(Boolean),
+      ),
+    ];
+    const matchesHomeTerms = (placeFolded: string) => {
+      if (!placeFolded) return false;
+      const padded = ` ${placeFolded} `;
+      return homeTerms.some((term) => padded.includes(` ${term} `));
+    };
+    rows = rows.filter((row) => {
+      const place = row.place || "";
+      const placeFolded = foldPlace(place);
+      const isRemote = row.remote === true || REMOTE_RE.test(place);
+      if (filters.where === "remote") return isRemote;
+      const inHome = matchesHomeTerms(placeFolded) || (Boolean(homeCode) && countryCodeFor(place) === homeCode);
+      const namesKnownGeo = !workableFrom(place, "xx");
+      const geoOnly = placeFolded.replace(MODE_TOKENS_RE, " ").trim();
+      const hasNoGeoRestriction = geoOnly === "" || ANYWHERE_RE.test(placeFolded);
+      const remoteEligibleFor = (code: string) => Boolean(code) && (hasNoGeoRestriction || (namesKnownGeo && workableFrom(place, code)));
+      if (filters.where === "country") return inHome || (isRemote && remoteEligibleFor(homeCode));
+      if (filters.where === "workplace") {
+        if (inHome) return true;
+        if (isRemote) {
+          if (workplace.remoteOpenTo === "anywhere") return true;
+          if (remoteEligibleFor(homeCode)) return true;
+          return workplace.remoteCountries.some((code) => remoteEligibleFor(code));
+        }
+        return !placeFolded;
+      }
+      return true;
+    });
   }
   const several = (foundSearchIds(filters.found)?.length ?? 0) > 1;
   if (filters.found && filters.found !== FOUND_BY_AGENT && !several && !byWhen) {

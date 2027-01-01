@@ -20,15 +20,18 @@ import {
   describeSearch,
   FOUND_BY_AGENT,
   LIBRARY_SHOWS,
+  LIBRARY_WHERES,
   libraryHref,
   portalsLine,
   POSTED_WITHIN,
   SALARY_STEPS,
   searchChips,
   searchHref,
+  WHERE_LABELS,
   type JobSource,
   type LibraryFilters,
   type LibraryShow,
+  type LibraryWhere,
   type PastSearchDay,
   type SearchPortal,
   type SearchProblem as Problem,
@@ -55,6 +58,8 @@ export type JobsScreenProps = {
   scoreInClaude?: boolean;
   /** Every country by name, named on the server. */
   countries: readonly Country[];
+  /** Display name of the user's home country from ProfileField.country. */
+  homeCountryLabel?: string;
   /** What the form starts from: the search in the URL, else the last one, else the profile's. */
   query: SearchQuery;
   /** The library's filters (E22-5). */
@@ -91,6 +96,7 @@ export function JobsScreen({
   arbeitsagenturNote = false,
   scoreInClaude = false,
   countries,
+  homeCountryLabel,
   query,
   filters,
   library,
@@ -211,6 +217,7 @@ export function JobsScreen({
         searches={searches}
         counts={counts}
         countries={countries}
+        homeCountryLabel={homeCountryLabel}
         archiveDays={archiveDays}
         profiles={profiles}
         // The Salary filter's amounts are in the currency of the country searched (E37-5).
@@ -304,6 +311,7 @@ function LibraryBar({
   searches,
   counts,
   countries,
+  homeCountryLabel,
   archiveDays,
   profiles,
   salaryCurrency,
@@ -312,6 +320,7 @@ function LibraryBar({
   searches: PastSearchDay[];
   counts: JobsScreenProps["counts"];
   countries: readonly Country[];
+  homeCountryLabel?: string;
   archiveDays: number;
   profiles: { id: string; name: string }[];
   /** "EUR": what the Salary filter's amounts are in; empty when the country searched has none known. */
@@ -344,6 +353,7 @@ function LibraryBar({
           <FilterChips>
             <FilterChip label="Found by" value={filters.found ?? ""} options={found} onChange={(value) => go({ found: value || null })} />
             <FilterChip label="Portal" value={filters.portal ?? ""} options={[{ value: "", label: "any" }, ...knownPortals().map((portal) => ({ value: portal.id, label: portal.name }))]} onChange={(value) => go({ portal: value || null })} />
+            <FilterChip label="Where" value={filters.where === "any" ? "" : filters.where} options={LIBRARY_WHERES.map((value) => ({ value: value === "any" ? "" : value, label: value === "country" ? (homeCountryLabel || WHERE_LABELS.country) : WHERE_LABELS[value] }))} onChange={(value) => go({ where: (value || "any") as LibraryWhere })} />
             <FilterChip label="Posted within" value={filters.age} options={POSTED_WITHIN.map((option) => ({ value: option.value, label: option.value === "any" ? "any time" : option.label.toLowerCase() }))} onChange={(value) => go({ age: value })} />
             {profiles.length > 1 && (
               <FilterChip label="Fits" value={filters.fits ?? ""} options={[{ value: "", label: "any profile" }, ...profiles.map((profile) => ({ value: profile.id, label: profile.name }))]} onChange={(value) => go({ fits: value || null })} />

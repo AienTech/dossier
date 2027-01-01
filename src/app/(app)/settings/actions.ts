@@ -20,6 +20,7 @@ import { JobSearchError, testSource } from "@/lib/job-search";
 import { credentialsFor, jobSearchView, loadJobSearchConfig, portalSetup, requestContext, savePortals } from "@/lib/job-search/config";
 import { sourceIdSchema, type JobSource } from "@/lib/job-search/search";
 import { sitesFromText } from "@/lib/job-search/sites";
+import { titleTermsFromText } from "@/lib/job-search/title-filters";
 import { sourceInfo } from "@/lib/job-search/sources";
 import { BUILT_IN_PORTALS } from "@/lib/portals/built-in";
 import { catalogView, isReviewed, loadCatalog, readCatalog } from "@/lib/portals/catalog";
@@ -186,6 +187,14 @@ export const saveExcludedSites = action(z.object({ text: z.string().max(20_000) 
   await saveSettings({ excludedSites: sites });
   revalidatePath("/jobs");
   return { sites };
+});
+
+/** "Leave out titles with these words" in Settings → Job search: words or phrases, one a line. */
+export const saveExcludedTitleTerms = action(z.object({ text: z.string().max(20_000) }), async ({ text }) => {
+  const terms = titleTermsFromText(text);
+  await saveSettings({ excludedTitleTerms: terms });
+  revalidatePath("/jobs");
+  return { terms };
 });
 
 // The model scoring can have for itself (E37-6; public issue 170, from
@@ -477,9 +486,11 @@ export const updateSettings = action(
     jobRetentionHours: z.number().refine(isJobRetention).optional(),
     updateCheck: z.boolean().optional(),
     archiveAfterDays: z.number().refine(isArchiveDays).optional(),
+    matchProfileLanguages: z.boolean().optional(),
   }),
   async (changes) => {
     await saveSettings(changes);
+    if (changes.matchProfileLanguages !== undefined) revalidatePath("/jobs");
     return null;
   },
 );
