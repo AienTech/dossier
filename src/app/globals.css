@@ -261,6 +261,13 @@
   [role="button"]:not([aria-disabled="true"]) {
     cursor: pointer;
   }
+
+  /* Native select popups inherit high-contrast surface and text tokens in both schemes. */
+  select option,
+  select optgroup {
+    background-color: var(--color-card);
+    color: var(--color-ink);
+  }
 }
 
 /* The height of the screen's panel, page bar included (the window less the
