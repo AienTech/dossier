@@ -88,4 +88,15 @@ describe("the table (E9-3)", () => {
     expect(router.push).toHaveBeenCalledWith("/applications/kestrel");
     expect(within(kestrel).getByRole("link", { name: "Product Designer, Mobile" })).toHaveAttribute("href", "/applications/kestrel");
   });
+
+  it("styles status select options with high-contrast surface and ink tokens", () => {
+    open();
+    const [kestrel] = screen.getAllByRole("row").slice(1);
+    const select = within(kestrel).getByRole("combobox");
+    const options = within(select).getAllByRole("option");
+    expect(options.length).toBeGreaterThan(0);
+    for (const option of options) {
+      expect(option).toHaveClass("bg-card", "text-ink");
+    }
+  });
 });

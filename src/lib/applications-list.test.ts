@@ -4,8 +4,13 @@ import {
   DEFAULT_SORT,
   listHref,
   listSummary,
+  multiStatusSummary,
+  multiStatusTitle,
+  normalizeStatusSelection,
   parseListParams,
+  parseStatusList,
   resolveListParams,
+  selectedStatuses,
   sidebarStatuses,
   laneNotes,
   actionHref,
@@ -14,6 +19,7 @@ import {
   statusesIn,
   statusesShown,
   statusSummary,
+  toggleStatusSelection,
   type SummaryRow,
   updatedAgo,
   type Sortable,
@@ -77,6 +83,49 @@ describe("statuses (E27-4, E29-1)", () => {
     expect(statusesIn("active")).toEqual(["DRAFT", "SENT", "SCREENING", "INTERVIEW", "OFFER"]);
     expect(statusesIn("closed")).toEqual(["ACCEPTED", "REJECTED", "DECLINED"]);
     expect(statusesIn("all")).toHaveLength(8);
+  });
+
+  it("parses, normalizes, toggles and formats independent multi-status selections", () => {
+    expect(parseStatusList("interview,draft,sent,screening,sent,invalid")).toEqual(["DRAFT", "SENT", "SCREENING", "INTERVIEW"]);
+    expect(parseStatusList(["draft", "closed"])).toEqual(["DRAFT", "ACCEPTED", "REJECTED", "DECLINED"]);
+    expect(normalizeStatusSelection(["ACCEPTED", "REJECTED", "DECLINED"])).toEqual({ status: "closed" });
+    expect(normalizeStatusSelection(statusesIn("all"))).toEqual({ status: null });
+    expect(normalizeStatusSelection(["DRAFT"])).toEqual({ status: "DRAFT" });
+    expect(normalizeStatusSelection(["DRAFT", "SENT"])).toEqual({ status: null, statuses: ["DRAFT", "SENT"] });
+
+    expect(parseListParams({ status: "draft,sent,screening,interview", view: "board" })).toEqual({
+      view: "board",
+      statuses: ["DRAFT", "SENT", "SCREENING", "INTERVIEW"],
+      q: "",
+    });
+    expect(parseListParams({ status: "accepted,rejected,declined" })).toEqual({ status: "closed", q: "" });
+    expect(
+      listHref({ view: "board", status: null, statuses: ["DRAFT", "SENT", "SCREENING", "INTERVIEW"], q: "", sort: DEFAULT_SORT, archived: false }),
+    ).toBe("/applications?status=draft,sent,screening,interview&view=board");
+    expect(statusesShown({ status: null, statuses: ["DRAFT", "INTERVIEW"] })).toEqual(["DRAFT", "INTERVIEW"]);
+    expect(selectedStatuses({ status: "closed" })).toEqual(["ACCEPTED", "REJECTED", "DECLINED"]);
+
+    expect(toggleStatusSelection({ status: "DRAFT" }, "SENT")).toEqual({ status: null, statuses: ["DRAFT", "SENT"] });
+    expect(toggleStatusSelection({ status: null, statuses: ["DRAFT", "SENT"] }, "DRAFT")).toEqual({ status: "SENT" });
+    expect(toggleStatusSelection({ status: null, statuses: ["DRAFT", "ACCEPTED"] }, "closed")).toEqual({
+      status: null,
+      statuses: ["DRAFT", "ACCEPTED", "REJECTED", "DECLINED"],
+    });
+    expect(toggleStatusSelection({ status: "closed" }, "REJECTED")).toEqual({ status: null, statuses: ["ACCEPTED", "DECLINED"] });
+
+    expect(multiStatusTitle(["DRAFT", "SENT", "SCREENING", "INTERVIEW"])).toBe("Draft, Sent, Screening & Interview");
+    expect(multiStatusTitle(["DRAFT", "SENT", "SCREENING", "INTERVIEW", "OFFER"])).toBe("5 statuses");
+    expect(
+      multiStatusSummary(
+        ["DRAFT", "SENT", "INTERVIEW"],
+        [
+          { status: "DRAFT", company: "A", role: "R", quietDays: null, waiting: 0, nextInterview: null, flag: null },
+          { status: "SENT", company: "B", role: "R", quietDays: null, waiting: 0, nextInterview: null, flag: null },
+          { status: "INTERVIEW", company: "C", role: "R", quietDays: null, waiting: 0, nextInterview: null, flag: null },
+          { status: "REJECTED", company: "D", role: "R", quietDays: null, waiting: 0, nextInterview: null, flag: null },
+        ],
+      ),
+    ).toBe("3 applications in Draft, Sent & Interview: 1 waiting to hear back, 1 in conversation. Nice momentum.");
   });
 });
 

@@ -24,7 +24,7 @@ export function statusesIn(group: "all" | "active" | "closed"): ApplicationStatu
 export type StatusParam = ApplicationStatus | "closed";
 
 /** A `status=` value, or null when it's missing or unknown. */
-export function parseStatusParam(value: string | undefined): StatusParam | null {
+function parseStatusParam(value: string | undefined): StatusParam | null {
   const wanted = value?.toUpperCase();
   if (wanted === "CLOSED") return "closed";
   return STATUSES.find((status) => status.value === wanted)?.value ?? null;
@@ -36,10 +36,89 @@ export const statusParamValue = (status: StatusParam) => status.toLowerCase();
 /** The list of a status: it opens as a list, unless Board was chosen there before (LB1). */
 export const statusHref = (status: StatusParam) => `/applications?status=${statusParamValue(status)}`;
 
-/** The statuses a list shows: the one from `status=`, the three closed ones, or all of them. */
-export function statusesShown({ status }: { status?: StatusParam | null }): ApplicationStatus[] {
+/**
+ * Parses one or more `status=` values (comma-separated or repeated), expanding
+ * `"closed"` to Accepted, Rejected and Declined, deduplicated in pipeline order.
+ */
+export function parseStatusList(raw: string | readonly string[] | undefined): ApplicationStatus[] {
+  if (!raw) return [];
+  const items = Array.isArray(raw) ? raw : [raw];
+  const wanted = new Set<ApplicationStatus>();
+  for (const item of items) {
+    for (const part of item.split(",")) {
+      const parsed = parseStatusParam(part.trim());
+      if (parsed === "closed") {
+        for (const closed of statusesIn("closed")) wanted.add(closed);
+      } else if (parsed) {
+        wanted.add(parsed);
+      }
+    }
+  }
+  return STATUSES.map((entry) => entry.value).filter((value) => wanted.has(value));
+}
+
+/**
+ * Normalizes a set of statuses to the canonical URL representation: 0 or all 8
+ * statuses mean All, 1 means that single status, the exact 3 closed statuses
+ * mean `"closed"`, and any other subset stays in `statuses`.
+ */
+export function normalizeStatusSelection(
+  selected: readonly ApplicationStatus[],
+): { status: StatusParam | null; statuses?: ApplicationStatus[] } {
+  const unique = new Set(selected);
+  const ordered = STATUSES.map((entry) => entry.value).filter((value) => unique.has(value));
+  if (ordered.length === 0 || ordered.length === STATUSES.length) return { status: null };
+  if (ordered.length === 1) return { status: ordered[0] };
+  const closed = statusesIn("closed");
+  if (ordered.length === closed.length && closed.every((value) => unique.has(value))) return { status: "closed" };
+  return { status: null, statuses: ordered };
+}
+
+/** The explicit statuses selected in the filter, or empty when showing All. */
+export function selectedStatuses({ status, statuses }: { status?: StatusParam | null; statuses?: readonly ApplicationStatus[] }): ApplicationStatus[] {
+  if (statuses && statuses.length > 0) {
+    const unique = new Set(statuses);
+    return STATUSES.map((entry) => entry.value).filter((value) => unique.has(value));
+  }
   if (status === "closed") return statusesIn("closed");
-  return status ? [status] : statusesIn("all");
+  return status ? [status] : [];
+}
+
+/** The statuses a list shows: the selected ones, or all of them when unfiltered. */
+export function statusesShown(params: { status?: StatusParam | null; statuses?: readonly ApplicationStatus[] }): ApplicationStatus[] {
+  const selected = selectedStatuses(params);
+  return selected.length > 0 ? selected : statusesIn("all");
+}
+
+/** Toggles one status (or the Closed group) in the current filter selection. */
+export function toggleStatusSelection(
+  params: { status?: StatusParam | null; statuses?: readonly ApplicationStatus[] },
+  target: StatusParam,
+): { status: StatusParam | null; statuses?: ApplicationStatus[] } {
+  const current = selectedStatuses(params);
+  const group = target === "closed" ? statusesIn("closed") : [target];
+  const allPresent = group.every((value) => current.includes(value));
+  const next = allPresent ? current.filter((value) => !group.includes(value)) : [...current, ...group];
+  return normalizeStatusSelection(next);
+}
+
+/** Human-readable heading for a multi-status selection. */
+export function multiStatusTitle(statuses: readonly ApplicationStatus[]): string {
+  const labels = statuses.map((value) => statusInfo(value).label);
+  if (labels.length === 0) return "Applications";
+  if (labels.length === 1) return labels[0];
+  if (labels.length <= 4) return `${labels.slice(0, -1).join(", ")} & ${labels.at(-1)}`;
+  return `${labels.length} statuses`;
+}
+
+/** Summary line for a multi-status combination across non-archived rows. */
+export function multiStatusSummary(statuses: readonly ApplicationStatus[], rows: readonly SummaryRow[]): string {
+  const of = rows.filter((row) => statuses.includes(row.status));
+  const title = multiStatusTitle(statuses);
+  if (of.length === 0) return `Nothing in ${title} right now.`;
+  const waiting = of.filter((row) => row.status === ApplicationStatus.SENT || row.status === ApplicationStatus.SCREENING).length;
+  const talking = of.filter((row) => row.status === ApplicationStatus.INTERVIEW || row.status === ApplicationStatus.OFFER).length;
+  return `${of.length} ${of.length === 1 ? "application" : "applications"} in ${title}: ${waiting} waiting to hear back, ${talking} in conversation.${talking > 0 ? " Nice momentum." : ""}`;
 }
 
 /** A status's name, with Closed for the three closed ones. */
@@ -82,8 +161,10 @@ export const DEFAULT_SORT: Sort = { key: "updated", reversed: false };
 
 export type ListParams = {
   view: View;
-  /** One status, or the three closed ones (E27-4, E29-1); null shows all. Not remembered. */
+  /** One status, or the three closed ones (E27-4, E29-1); null shows all or `statuses`. Not remembered. */
   status: StatusParam | null;
+  /** Arbitrary 2..7 status combination when selected independently via `?status=a,b`. */
+  statuses?: readonly ApplicationStatus[];
   q: string;
   sort: Sort;
   archived: boolean;
@@ -97,12 +178,14 @@ export function parseListParams(params: Record<string, string | string[] | undef
   const rawView = one(params.view) === "table" ? "list" : one(params.view);
   const view = VIEWS.find((entry) => entry === rawView);
   // `filter=closed` is how links said Closed before E29.
-  const status = parseStatusParam(one(params.status)) ?? (one(params.filter) === "closed" ? "closed" : null);
+  const parsedStatuses = parseStatusList(params.status);
+  const normalized = parsedStatuses.length > 0 ? normalizeStatusSelection(parsedStatuses) : one(params.filter) === "closed" ? { status: "closed" as const } : { status: null };
   const rawSort = one(params.sort) ?? "";
   const key = SORT_KEYS.find((entry) => entry === rawSort.replace(/^-/, ""));
   return {
     ...(view ? { view } : {}),
-    ...(status ? { status } : {}),
+    ...(normalized.status ? { status: normalized.status } : {}),
+    ...(normalized.statuses?.length ? { statuses: normalized.statuses } : {}),
     ...(key ? { sort: { key, reversed: rawSort.startsWith("-") } } : {}),
     ...(one(params.archived) === "1" ? { archived: true } : {}),
     q: (one(params.q) ?? "").trim().slice(0, 200),
@@ -125,19 +208,21 @@ export function resolveListParams(
   const last = parseListParams({ view: remembered.applicationsView, sort: remembered.applicationsSort });
   const asked = parseListParams(url);
   const status = asked.status ?? null;
+  const statuses = asked.statuses?.length ? asked.statuses : undefined;
   const view = asked.view ?? (status ? (remembered.applicationsBoardStatuses.includes(statusParamValue(status)) ? "board" : "list") : (last.view ?? "board"));
-  return { sort: DEFAULT_SORT, archived: false, ...last, ...asked, status, view };
+  return { sort: DEFAULT_SORT, archived: false, ...last, ...asked, status, ...(statuses ? { statuses } : {}), view };
 }
 
-/** The URL for a state; defaults are left out, so the plain page is `/applications`. A status always says its view. */
-export function listHref({ view, status, q, sort, archived }: ListParams): string {
+/** The URL for a state; defaults are left out, so the plain page is `/applications`. A status filter always says its view. */
+export function listHref({ view, status, statuses, q, sort, archived }: ListParams): string {
   const params = new URLSearchParams();
-  if (status) params.set("status", statusParamValue(status));
-  if (status || view !== "board") params.set("view", view);
+  if (statuses && statuses.length > 0) params.set("status", statuses.map((value) => value.toLowerCase()).join(","));
+  else if (status) params.set("status", statusParamValue(status));
+  if (status || statuses?.length || view !== "board") params.set("view", view);
   if (q) params.set("q", q);
   if (sort.key !== DEFAULT_SORT.key || sort.reversed) params.set("sort", sortParam(sort));
   if (archived) params.set("archived", "1");
-  const query = params.toString();
+  const query = params.toString().replace(/%2C/gi, ",");
   return query ? `/applications?${query}` : "/applications";
 }
 

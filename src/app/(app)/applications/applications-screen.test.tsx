@@ -121,4 +121,36 @@ describe("the Applications screen (E9-1)", () => {
     expect(router.replace).toHaveBeenCalledWith("/applications?q=ledg", { scroll: false });
     expect(rememberListView).not.toHaveBeenCalled();
   });
+
+  it("toggles multiple status pills and supports individual closed statuses", async () => {
+    const user = userEvent.setup();
+    render(
+      <ApplicationsScreen
+        {...props}
+        params={{ ...params, status: null, statuses: ["DRAFT", "SENT", "SCREENING", "INTERVIEW"], view: "board" }}
+        closedCounts={{ ACCEPTED: 1, REJECTED: 2, DECLINED: 0 }}
+        summary="2 applications in Draft, Sent, Screening & Interview."
+      />,
+    );
+    expect(screen.getByRole("heading", { level: 1, name: "Draft, Sent, Screening & Interview" })).toBeInTheDocument();
+    const tabs = screen.getByRole("navigation", { name: "Statuses" });
+    expect(within(tabs).getByRole("link", { name: /^Draft/ })).toHaveAttribute("aria-current", "page");
+    expect(within(tabs).getByRole("link", { name: /^Sent/ })).toHaveAttribute("aria-current", "page");
+    expect(within(tabs).getByRole("link", { name: /^Offer/ })).toHaveAttribute(
+      "href",
+      "/applications?status=draft,sent,screening,interview,offer&view=board",
+    );
+    expect(within(tabs).getByRole("link", { name: /^Draft/ })).toHaveAttribute(
+      "href",
+      "/applications?status=sent,screening,interview&view=board",
+    );
+    expect(within(tabs).getByRole("link", { name: /^All/ })).toHaveAttribute("href", "/applications");
+
+    await user.click(within(tabs).getByRole("button", { name: "Choose closed statuses" }));
+    await user.click(screen.getByRole("menuitemcheckbox", { name: /Accepted/ }));
+    expect(router.push).toHaveBeenCalledWith(
+      "/applications?status=draft,sent,screening,interview,accepted&view=board",
+      { scroll: false },
+    );
+  });
 });

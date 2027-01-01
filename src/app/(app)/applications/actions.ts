@@ -5,15 +5,15 @@ import { z } from "zod";
 
 import { ApplicationStatus } from "@/generated/prisma/enums";
 import { action } from "@/lib/action";
-import { parseStatusParam, SORT_KEYS, statusParamValue, VIEWS } from "@/lib/applications-list";
+import { normalizeStatusSelection, parseStatusList, SORT_KEYS, statusParamValue, VIEWS } from "@/lib/applications-list";
 import { boardOrder, withShownOrder } from "@/lib/board-order";
 import { prisma } from "@/lib/prisma";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 
 /**
  * Remembers how the Applications screen was left (LST-7), for the next
- * visit: the sort, and the view, for all applications or for the status on
- * show (E29-1, LB1), where Board is remembered over the list.
+ * visit: the sort, and the view, for all / multi-status applications or for
+ * the single status on show (E29-1, LB1), where Board is remembered over the list.
  */
 export const rememberListView = action(
   z.object({
@@ -23,12 +23,12 @@ export const rememberListView = action(
   }),
   async ({ view, status, sort }) => {
     const applicationsSort = `${sort.reversed ? "-" : ""}${sort.key}`;
-    const asked = status ? parseStatusParam(status) : null;
-    if (!asked) {
+    const normalized = status ? normalizeStatusSelection(parseStatusList(status)) : { status: null };
+    if (!normalized.status) {
       await saveSettings({ applicationsView: view, applicationsSort });
       return null;
     }
-    const key = statusParamValue(asked);
+    const key = statusParamValue(normalized.status);
     const { applicationsBoardStatuses } = await loadSettings();
     const others = applicationsBoardStatuses.filter((entry) => entry !== key);
     await saveSettings({ applicationsSort, applicationsBoardStatuses: view === "board" ? [...others, key] : others });
