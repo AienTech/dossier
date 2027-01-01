@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 
+import { CompanyIcon } from "@/components/company-icon";
 import { FitDetails } from "@/components/fit-details";
 import { ScoreMenu } from "@/components/score-menu";
 import { listingList, listingPreview, ListingRow, listingSplit, PreviewBody, PreviewCard, PreviewFacts, PreviewHeader, RowTag } from "@/components/listing";
@@ -481,12 +482,17 @@ function PostingList({
                     {fitEstimateOf(fit) && <FitEstimateBadge score={fitEstimateOf(fit)!.score} />}
                   </span>
                 ) : (
-                  <span aria-hidden="true" className={cn("block h-7 w-11 rounded-full border border-dashed border-line-strong", Boolean(scoring[key]) && "motion-safe:animate-pulse")} />
+                  <CompanyIcon company={posting.company} url={bestLink(posting)} size="md" pulsing={Boolean(scoring[key])} />
                 )
               }
               title={title}
               tag={<StateBadges state={posting.state} now={now} />}
-              sub={[posting.company, posting.place, posting.remote ? "Remote" : ""].filter(Boolean).join(" · ")}
+              sub={
+                <span className="inline-flex min-w-0 items-center gap-1.5 align-middle">
+                  {fit && posting.company && <CompanyIcon company={posting.company} url={bestLink(posting)} size="sm" />}
+                  <span className="truncate">{[posting.company, posting.place, posting.remote ? "Remote" : ""].filter(Boolean).join(" · ")}</span>
+                </span>
+              }
               meta={[
                 postedAgo(posting.postedAt, now),
                 // Where it was listed: every portal that found it, else the board its portal found it on.
@@ -685,7 +691,12 @@ function PostingDetail({
         id={headingId}
         kicker={kicker}
         title={posting.title || "Untitled posting"}
-        sub={[posting.company, posting.place, posting.remote ? "Remote" : "", posting.salary].filter(Boolean).join(" · ")}
+        sub={
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            {posting.company && <CompanyIcon company={posting.company} url={link} size="sm" />}
+            <span>{[posting.company, posting.place, posting.remote ? "Remote" : "", posting.salary].filter(Boolean).join(" · ")}</span>
+          </span>
+        }
         actions={
           <>
             {children}
