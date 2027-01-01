@@ -76,6 +76,7 @@ describe("deleteEverything (E10-8)", () => {
     await prisma().setting.create({ data: { key: "connectorEnabledAt", value: "2026-10-23T09:00:00.000Z" } });
     // And its personal tokens (E38-5).
     await prisma().personalToken.create({ data: { name: "Script", hash: "a".repeat(64), passwordFingerprint: "fingerprint" } });
+    await prisma().notificationSeen.create({ data: { key: "role:seen1", kind: "posting" } });
     // And the tokens AI requests used (#290).
     await prisma().aiUsage.create({ data: { task: "extract-posting", provider: "ANTHROPIC", model: "claude-sonnet-5", inputTokens: 900, outputTokens: 300 } });
     // And the sections the user made (#298).
@@ -110,9 +111,10 @@ describe("deleteEverything (E10-8)", () => {
       prisma().setting.count(),
       prisma().job.count(),
       prisma().aiUsage.count(),
+      prisma().notificationSeen.count(),
       prisma().theme.count({ where: { builtIn: false } }),
     ]);
-    expect(counts).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(counts).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     expect(await prisma().agentSearch.count()).toBe(0);
     expect(await prisma().agentCandidateSearch.count()).toBe(0);
     expect(await prisma().theme.count({ where: { builtIn: true } })).toBe(16);
